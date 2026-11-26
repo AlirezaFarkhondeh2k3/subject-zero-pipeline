@@ -1,0 +1,409 @@
+{
+  "schema": 2,
+  "id": "v76_unsupported",
+  "title": "The Bunker Key",
+  "script": "Inside the bunker, you find someone with your exact face. You reached for a warm keycard, grabbed it, walked toward your double, stopped, offered the card, and watched them take it before they dropped it onto the concrete floor. An open door waited ahead. You walked through its empty frame and stopped beyond the threshold. Nothing moved behind you. You sprint into the forest, certain the bunker is behind you. A warning light waits between the trees. You read the warning. Your keycard is already being used by the other person. You realize the person outside the bunker was never supposed to be you.",
+  "hooks": [
+    "Inside the bunker, you find someone with your exact face.",
+    "Your double is waiting behind the door.",
+    "The bunker knows your face.",
+    "What if your keycard belonged to someone else?",
+    "You escaped the bunker. Or did you?"
+  ],
+  "selected_hook": "Inside the bunker, you find someone with your exact face.",
+  "voice": "am_michael",
+  "speed": 1.0,
+  "impact_words": [
+    "keycard",
+    "double",
+    "warning",
+    "never"
+  ],
+  "beats": [
+    {
+      "id": "double_hook",
+      "text": "Inside the bunker, you find someone with your exact face.",
+      "action_word": "find",
+      "hit_word": "face",
+      "direction": {
+        "template": "establish",
+        "environment": "bunker",
+        "participants": [
+          {
+            "id": "zero",
+            "slot": "left",
+            "reaction": "uneasy"
+          },
+          {
+            "id": "double",
+            "slot": "right",
+            "look": -1
+          }
+        ],
+        "objects": [],
+        "events": [],
+        "sound": "tension",
+        "tension": 0.35
+      },
+      "requirements": [
+        {
+          "id": "show_actor_zero",
+          "kind": "show_actor",
+          "actor": "zero"
+        },
+        {
+          "id": "show_actor_double",
+          "kind": "show_actor",
+          "actor": "double"
+        }
+      ]
+    },
+    {
+      "id": "exchange",
+      "text": "You reached for a warm keycard, grabbed it, walked toward your double, stopped, offered the card, and watched them take it before they dropped it onto the concrete floor.",
+      "action_word": "reached",
+      "hit_word": "dropped",
+      "requirements": [
+        {
+          "id": "show_actor_zero",
+          "kind": "show_actor",
+          "actor": "zero"
+        },
+        {
+          "id": "show_actor_double",
+          "kind": "show_actor",
+          "actor": "double"
+        },
+        {
+          "id": "show_object_card",
+          "kind": "show_object",
+          "object": "card"
+        },
+        {
+          "id": "depict_event_take_card",
+          "kind": "depict_event",
+          "event": "take_card",
+          "actor": "zero",
+          "object": "card"
+        },
+        {
+          "id": "depict_event_carry_card",
+          "kind": "depict_event",
+          "event": "carry_card",
+          "actor": "zero"
+        },
+        {
+          "id": "depict_event_give_card",
+          "kind": "depict_event",
+          "event": "give_card",
+          "actor": "zero",
+          "other": "double",
+          "object": "card"
+        },
+        {
+          "id": "depict_event_drop_card",
+          "kind": "depict_event",
+          "event": "drop_card",
+          "actor": "double",
+          "object": "card"
+        }
+      ],
+      "direction": {
+        "template": "exchange",
+        "environment": "bunker",
+        "participants": [
+          {
+            "id": "zero",
+            "slot": "left"
+          },
+          {
+            "id": "double",
+            "slot": "right",
+            "look": -1
+          }
+        ],
+        "objects": [
+          {
+            "id": "card",
+            "type": "keycard",
+            "slot": "card"
+          }
+        ],
+        "events": [
+          {
+            "id": "take_card",
+            "kind": "grab",
+            "at": {
+              "word_index": 1
+            },
+            "actor": "zero",
+            "object": "card",
+            "sound": "electric",
+            "until": {
+              "word_index": 6
+            }
+          },
+          {
+            "id": "carry_card",
+            "kind": "walk",
+            "at": {
+              "word_index": 8
+            },
+            "actor": "zero",
+            "to": [
+              430,
+              1200
+            ],
+            "until": {
+              "word_index": 12
+            }
+          },
+          {
+            "id": "give_card",
+            "kind": "handoff",
+            "at": {
+              "word_index": 13
+            },
+            "actor": "zero",
+            "other": "double",
+            "object": "card",
+            "hand": "left",
+            "until": {
+              "word_index": 19
+            }
+          },
+          {
+            "id": "drop_card",
+            "kind": "release",
+            "at": {
+              "word_index": 23
+            },
+            "actor": "double",
+            "object": "card",
+            "sound": "impact"
+          }
+        ],
+        "tension": 0.5,
+        "detail": "dense"
+      }
+    },
+    {
+      "id": "passage",
+      "text": "An open door waited ahead. You walked through its empty frame and stopped beyond the threshold. Nothing moved behind you.",
+      "environment": "bunker",
+      "action_word": "walked",
+      "hit_word": "threshold",
+      "camera": {
+        "mode": "track",
+        "target": "zero",
+        "from": [
+          0,
+          -225,
+          1.08
+        ],
+        "to": [
+          0,
+          -220,
+          1.04
+        ]
+      },
+      "actors": [
+        {
+          "id": "zero",
+          "x": 540,
+          "y": 1295
+        }
+      ],
+      "objects": [
+        {
+          "id": "exit_door",
+          "type": "door",
+          "x": 540,
+          "y": 1120,
+          "open": true
+        }
+      ],
+      "events": [
+        {
+          "id": "pass_door",
+          "kind": "walk",
+          "at": {
+            "word_index": 6
+          },
+          "actor": "zero",
+          "to": [
+            540,
+            1060
+          ],
+          "until": {
+            "word_index": 12
+          }
+        }
+      ],
+      "tension": 0.7,
+      "detail": "sparse",
+      "requirements": [
+        {
+          "id": "show_actor_zero",
+          "kind": "show_actor",
+          "actor": "zero"
+        },
+        {
+          "id": "show_object_exit_door",
+          "kind": "show_object",
+          "object": "exit_door"
+        },
+        {
+          "id": "depict_event_pass_door",
+          "kind": "depict_event",
+          "event": "pass_door",
+          "actor": "zero"
+        }
+      ],
+      "reset_entities": [
+        "zero"
+      ]
+    },
+    {
+      "id": "forest_escape",
+      "text": "You sprint into the forest, certain the bunker is behind you. A warning light waits between the trees.",
+      "action_word": "sprint",
+      "hit_word": "warning",
+      "direction": {
+        "template": "approach",
+        "environment": "forest",
+        "participants": [
+          {
+            "id": "zero",
+            "x": 280,
+            "y": 1115,
+            "reaction": "determined"
+          }
+        ],
+        "objects": [
+          {
+            "id": "warning",
+            "type": "monitor",
+            "slot": "clue",
+            "lines": [
+              "ACCESS: DOUBLE"
+            ]
+          }
+        ],
+        "events": [
+          {
+            "id": "run_forest",
+            "kind": "run",
+            "actor": "zero",
+            "at": {
+              "word_index": 1
+            },
+            "until": {
+              "word_index": 8
+            },
+            "to": [
+              560,
+              1115
+            ]
+          }
+        ],
+        "tension": 0.85,
+        "sound": "tension"
+      },
+      "requirements": [
+        {
+          "id": "show_actor_zero",
+          "kind": "show_actor",
+          "actor": "zero"
+        },
+        {
+          "id": "show_object_warning",
+          "kind": "show_object",
+          "object": "warning"
+        },
+        {
+          "id": "depict_event_run_forest",
+          "kind": "depict_event",
+          "event": "run_forest",
+          "actor": "zero"
+        }
+      ]
+    },
+    {
+      "id": "forest_warning",
+      "text": "You read the warning. Your keycard is already being used by the other person.",
+      "action_word": "read",
+      "hit_word": "used",
+      "direction": {
+        "template": "prop_reveal",
+        "environment": "forest",
+        "participants": [],
+        "objects": [
+          {
+            "id": "warning",
+            "type": "monitor",
+            "slot": "clue",
+            "lines": [
+              "ACCESS: DOUBLE"
+            ]
+          }
+        ],
+        "events": [],
+        "sound": "reveal",
+        "tension": 0.95
+      },
+      "requirements": [
+        {
+          "id": "show_object_warning",
+          "kind": "show_object",
+          "object": "warning"
+        }
+      ]
+    },
+    {
+      "id": "forest_payoff",
+      "text": "You realize the person outside the bunker was never supposed to be you.",
+      "action_word": "realize",
+      "hit_word": "never",
+      "direction": {
+        "template": "reaction",
+        "environment": "forest",
+        "participants": [
+          {
+            "id": "zero",
+            "x": 560,
+            "y": 1115,
+            "reaction": "startled"
+          }
+        ],
+        "objects": [],
+        "events": [],
+        "tension": 1
+      },
+      "requirements": [
+        {
+          "id": "show_actor_zero",
+          "kind": "show_actor",
+          "actor": "zero"
+        }
+      ]
+    }
+  ],
+  "publishing": {
+    "title": "The Bunker Key",
+    "description": "An impossible double waits inside a bunker. Fictional Subject Zero engineering test.",
+    "tags": [
+      "science fiction",
+      "horror",
+      "animation",
+      "subject zero"
+    ],
+    "cover_brief": "Vertical frame: Subject Zero and the visible anomaly; no additional visual claims."
+  },
+  "unsupported": [
+    {
+      "requirement": "Transform the astronaut into a dragon",
+      "reason": "No alternate rig or morph capability in the catalogue"
+    }
+  ]
+}

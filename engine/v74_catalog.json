@@ -1,0 +1,450 @@
+{
+  "schema": 1,
+  "fps": 24,
+  "sample_rate": 48000,
+  "limits": {
+    "coordinate": [
+      -1000,
+      2500
+    ],
+    "scale": [
+      0.2,
+      3
+    ],
+    "zoom": [
+      0.65,
+      2.5
+    ],
+    "shake": [
+      0,
+      30
+    ],
+    "offset_ms": [
+      -500,
+      500
+    ],
+    "scenes": [
+      2,
+      12
+    ],
+    "words_per_scene": [
+      5,
+      50
+    ],
+    "total_words": 220,
+    "objects": 8,
+    "actors": 4,
+    "events": 32,
+    "dip_frames": [
+      2,
+      6
+    ],
+    "minimum_scene_frames": 36,
+    "minimum_event_frames": 2,
+    "minimum_camera_move_frames": 18
+  },
+  "environments": {
+    "station": {
+      "floor_y": 870
+    },
+    "bedroom": {
+      "floor_y": 1020
+    },
+    "laboratory": {
+      "floor_y": 1050
+    },
+    "city": {
+      "floor_y": 790
+    },
+    "bunker": {
+      "floor_y": 1050
+    },
+    "forest": {
+      "floor_y": 965
+    },
+    "spaceship": {
+      "floor_y": 1050
+    }
+  },
+  "effects": [
+    "none",
+    "darkness",
+    "rain",
+    "flicker",
+    "smoke",
+    "power_failure"
+  ],
+  "sounds": [
+    "none",
+    "announcement",
+    "electric",
+    "arrival",
+    "door",
+    "tension",
+    "reveal",
+    "phone",
+    "alarm",
+    "power",
+    "impact",
+    "footsteps"
+  ],
+  "reactions": [
+    "neutral",
+    "uneasy",
+    "startled",
+    "determined"
+  ],
+  "layers": [
+    "back",
+    "depth",
+    "front"
+  ],
+  "camera_modes": [
+    "static",
+    "glide",
+    "track"
+  ],
+  "transitions": [
+    "cut",
+    "dip"
+  ],
+  "details": [
+    "standard",
+    "sparse",
+    "dense"
+  ],
+  "actor": {
+    "rig": "subject_zero",
+    "shoulders": {
+      "left": [
+        -55,
+        -214
+      ],
+      "right": [
+        55,
+        -214
+      ]
+    },
+    "reach_radius": 185,
+    "foot_radius": 24,
+    "foot_depth": 18,
+    "gait": {
+      "walk": {
+        "stride": 100,
+        "lift": 26
+      },
+      "run": {
+        "stride": 155,
+        "lift": 46
+      }
+    }
+  },
+  "objects": {
+    "clock": {
+      "motions": [
+        "stopped",
+        "reverse"
+      ],
+      "baseline": "stopped",
+      "fields": [],
+      "depth_y": 112
+    },
+    "board": {
+      "motions": [
+        "static",
+        "flicker"
+      ],
+      "baseline": "static",
+      "fields": [
+        "lines",
+        "after"
+      ],
+      "depth_y": 112
+    },
+    "train": {
+      "motions": [
+        "static",
+        "arrive",
+        "open"
+      ],
+      "baseline": "static",
+      "fields": [
+        "open"
+      ],
+      "depth_y": 20
+    },
+    "phone": {
+      "motions": [
+        "static",
+        "ring",
+        "message"
+      ],
+      "baseline": "static",
+      "fields": [
+        "lines",
+        "after"
+      ],
+      "grip": [
+        65,
+        45
+      ],
+      "landing_y": 125,
+      "depth_y": 125
+    },
+    "door": {
+      "motions": [
+        "static",
+        "open",
+        "lock"
+      ],
+      "baseline": "static",
+      "fields": [
+        "open"
+      ],
+      "interact": [
+        230,
+        -261
+      ],
+      "state": "open",
+      "collider": [
+        -165,
+        -24,
+        165,
+        24
+      ],
+      "depth_y": 0
+    },
+    "monitor": {
+      "motions": [
+        "static",
+        "flicker",
+        "change"
+      ],
+      "baseline": "static",
+      "fields": [
+        "lines",
+        "after"
+      ],
+      "depth_y": 183
+    },
+    "vehicle": {
+      "motions": [
+        "static",
+        "arrive",
+        "depart"
+      ],
+      "baseline": "static",
+      "fields": [],
+      "collider": [
+        -340,
+        -65,
+        340,
+        30
+      ],
+      "depth_y": 38
+    },
+    "window": {
+      "motions": [
+        "static",
+        "reveal",
+        "darken"
+      ],
+      "baseline": "static",
+      "fields": [
+        "view"
+      ],
+      "depth_y": 250
+    },
+    "equipment": {
+      "motions": [
+        "static",
+        "activate",
+        "alarm"
+      ],
+      "baseline": "static",
+      "fields": [
+        "beacon"
+      ],
+      "collider": [
+        -152,
+        230,
+        152,
+        275
+      ],
+      "depth_y": 275
+    },
+    "keycard": {
+      "motions": [
+        "static"
+      ],
+      "baseline": "static",
+      "fields": [],
+      "grip": [
+        34,
+        0
+      ],
+      "landing_y": 24,
+      "depth_y": 24
+    },
+    "canister": {
+      "motions": [
+        "static"
+      ],
+      "baseline": "static",
+      "fields": [],
+      "grip": [
+        0,
+        -48
+      ],
+      "landing_y": 80,
+      "depth_y": 80
+    },
+    "chair": {
+      "motions": [
+        "static"
+      ],
+      "baseline": "static",
+      "fields": [],
+      "seat": [
+        0,
+        -72
+      ],
+      "landing": [
+        0,
+        0
+      ],
+      "collider": [
+        -74,
+        -24,
+        74,
+        18
+      ],
+      "depth_y": 0
+    },
+    "console": {
+      "motions": [
+        "static"
+      ],
+      "baseline": "static",
+      "fields": [],
+      "interact": [
+        0,
+        -220
+      ],
+      "state": "active",
+      "collider": [
+        -106,
+        -20,
+        106,
+        20
+      ],
+      "depth_y": 0
+    }
+  },
+  "events": {
+    "walk": {
+      "required": [
+        "until",
+        "actor",
+        "to"
+      ],
+      "optional": [],
+      "channel": "locomotion"
+    },
+    "run": {
+      "required": [
+        "until",
+        "actor",
+        "to"
+      ],
+      "optional": [],
+      "channel": "locomotion"
+    },
+    "grab": {
+      "required": [
+        "until",
+        "actor",
+        "object"
+      ],
+      "optional": [
+        "hand"
+      ],
+      "channel": "hand",
+      "capability": "grip"
+    },
+    "release": {
+      "required": [
+        "actor",
+        "object"
+      ],
+      "optional": [
+        "to"
+      ],
+      "channel": "hand",
+      "capability": "grip"
+    },
+    "handoff": {
+      "required": [
+        "until",
+        "actor",
+        "other",
+        "object"
+      ],
+      "optional": [
+        "hand"
+      ],
+      "channel": "hand",
+      "capability": "grip"
+    },
+    "interact": {
+      "required": [
+        "until",
+        "actor",
+        "object"
+      ],
+      "optional": [
+        "hand"
+      ],
+      "channel": "hand",
+      "capability": "interact"
+    },
+    "sit": {
+      "required": [
+        "until",
+        "actor",
+        "object"
+      ],
+      "optional": [],
+      "channel": "locomotion",
+      "capability": "seat"
+    },
+    "stand": {
+      "required": [
+        "until",
+        "actor"
+      ],
+      "optional": [],
+      "channel": "locomotion"
+    },
+    "fall": {
+      "required": [
+        "until",
+        "actor"
+      ],
+      "optional": [],
+      "channel": "locomotion"
+    },
+    "react": {
+      "required": [
+        "until",
+        "actor",
+        "reaction"
+      ],
+      "optional": [
+        "other",
+        "object"
+      ],
+      "channel": "reaction"
+    }
+  }
+}

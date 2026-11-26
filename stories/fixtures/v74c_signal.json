@@ -1,0 +1,413 @@
+{
+  "schema": 2,
+  "id": "v74c_signal",
+  "title": "The Second Signal",
+  "voice": "am_michael",
+  "impact_words": [
+    "two",
+    "only",
+    "inside",
+    "three"
+  ],
+  "scenes": [
+    {
+      "id": "anomaly",
+      "text": "Your ship reports two crew members. But you are the only astronaut aboard this vessel.",
+      "environment": "spaceship",
+      "action_word": "reports",
+      "hit_word": "only",
+      "camera": {
+        "mode": "static",
+        "from": [
+          505,
+          885,
+          1.12
+        ]
+      },
+      "actors": [
+        {
+          "id": "zero",
+          "x": 300,
+          "y": 1200,
+          "look": 1,
+          "reaction": "uneasy"
+        }
+      ],
+      "objects": [
+        {
+          "id": "signal",
+          "type": "monitor",
+          "x": 660,
+          "y": 760,
+          "scale": 1,
+          "lines": [
+            "CREW: 2"
+          ],
+          "layer": "back"
+        },
+        {
+          "id": "exit_door",
+          "type": "door",
+          "x": 1080,
+          "y": 1100,
+          "open": false
+        }
+      ],
+      "events": [],
+      "sound": "tension",
+      "tension": 0.35,
+      "detail": "sparse"
+    },
+    {
+      "id": "reaction",
+      "text": "You stare at the screen, waiting for the count to correct itself. It never does.",
+      "environment": "spaceship",
+      "action_word": "stare",
+      "hit_word": "never",
+      "camera": {
+        "mode": "static",
+        "from": [
+          300,
+          887,
+          1.9
+        ]
+      },
+      "actors": [
+        {
+          "id": "zero",
+          "x": 300,
+          "y": 1200,
+          "look": 1,
+          "reaction": "uneasy"
+        }
+      ],
+      "objects": [
+        {
+          "id": "signal",
+          "type": "monitor",
+          "x": 660,
+          "y": 760,
+          "scale": 1,
+          "lines": [
+            "CREW: 2"
+          ],
+          "layer": "back"
+        },
+        {
+          "id": "exit_door",
+          "type": "door",
+          "x": 1080,
+          "y": 1100,
+          "open": false
+        }
+      ],
+      "events": [
+        {
+          "id": "realize",
+          "kind": "react",
+          "at": {
+            "word_index": 5
+          },
+          "until": {
+            "word_index": 13
+          },
+          "actor": "zero",
+          "object": "signal",
+          "reaction": "startled"
+        }
+      ],
+      "sound": "none",
+      "tension": 0.48,
+      "detail": "sparse"
+    },
+    {
+      "id": "approach",
+      "text": "You move toward the signal monitor, slowly crossing the empty room to inspect the reading.",
+      "environment": "spaceship",
+      "action_word": "move",
+      "hit_word": "inspect",
+      "camera": {
+        "mode": "track",
+        "from": [
+          0,
+          -220,
+          1.02
+        ],
+        "target": "zero"
+      },
+      "actors": [
+        {
+          "id": "zero",
+          "x": 300,
+          "y": 1200,
+          "look": 1,
+          "reaction": "uneasy"
+        }
+      ],
+      "objects": [
+        {
+          "id": "signal",
+          "type": "monitor",
+          "x": 660,
+          "y": 760,
+          "scale": 1,
+          "lines": [
+            "CREW: 2"
+          ],
+          "layer": "back"
+        },
+        {
+          "id": "exit_door",
+          "type": "door",
+          "x": 1080,
+          "y": 1100,
+          "open": false
+        }
+      ],
+      "events": [
+        {
+          "id": "approach_monitor",
+          "kind": "walk",
+          "at": {
+            "word_index": 1
+          },
+          "until": {
+            "word_index": 8
+          },
+          "actor": "zero",
+          "to": [
+            450,
+            1200
+          ]
+        }
+      ],
+      "sound": "none",
+      "tension": 0.6,
+      "detail": "sparse"
+    },
+    {
+      "id": "search",
+      "text": "Closer now, you scan the display for a source. The number stays exactly the same.",
+      "environment": "spaceship",
+      "action_word": "scan",
+      "hit_word": "same",
+      "camera": {
+        "mode": "glide",
+        "from": [
+          510,
+          940,
+          1.08
+        ],
+        "to": [
+          545,
+          915,
+          1.23
+        ],
+        "timing": {
+          "at": {
+            "word_index": 3
+          },
+          "until": {
+            "word_index": 10
+          }
+        }
+      },
+      "actors": [
+        {
+          "id": "zero",
+          "x": 450,
+          "y": 1200,
+          "look": 1,
+          "reaction": "uneasy"
+        }
+      ],
+      "objects": [
+        {
+          "id": "signal",
+          "type": "monitor",
+          "x": 660,
+          "y": 760,
+          "scale": 1,
+          "lines": [
+            "CREW: 2"
+          ],
+          "layer": "back"
+        },
+        {
+          "id": "exit_door",
+          "type": "door",
+          "x": 1080,
+          "y": 1100,
+          "open": false
+        }
+      ],
+      "events": [],
+      "sound": "none",
+      "tension": 0.7,
+      "detail": "sparse"
+    },
+    {
+      "id": "revelation",
+      "text": "For a moment the screen shows nothing new. Then the source appears: inside your suit.",
+      "environment": "spaceship",
+      "action_word": "appears",
+      "hit_word": "suit",
+      "camera": {
+        "mode": "static",
+        "from": [
+          660,
+          760,
+          1.85
+        ]
+      },
+      "actors": [],
+      "objects": [
+        {
+          "id": "signal",
+          "type": "monitor",
+          "x": 660,
+          "y": 760,
+          "scale": 1,
+          "lines": [
+            "CREW: 2"
+          ],
+          "layer": "back",
+          "motion": "change",
+          "after": [
+            "SOURCE:",
+            "YOUR SUIT"
+          ]
+        },
+        {
+          "id": "exit_door",
+          "type": "door",
+          "x": 1080,
+          "y": 1100,
+          "open": false
+        }
+      ],
+      "events": [],
+      "sound": "reveal",
+      "tension": 0.9,
+      "detail": "sparse"
+    },
+    {
+      "id": "escape",
+      "text": "You back away from the display, hoping the airlock will open before the signal changes again.",
+      "environment": "spaceship",
+      "action_word": "back",
+      "hit_word": "airlock",
+      "camera": {
+        "mode": "static",
+        "from": [
+          650,
+          945,
+          0.85
+        ]
+      },
+      "actors": [
+        {
+          "id": "zero",
+          "x": 450,
+          "y": 1200,
+          "look": 1,
+          "reaction": "uneasy"
+        }
+      ],
+      "objects": [
+        {
+          "id": "signal",
+          "type": "monitor",
+          "x": 660,
+          "y": 760,
+          "scale": 1,
+          "lines": [
+            "SOURCE:",
+            "YOUR SUIT"
+          ],
+          "layer": "back"
+        },
+        {
+          "id": "exit_door",
+          "type": "door",
+          "x": 1080,
+          "y": 1100,
+          "open": false
+        }
+      ],
+      "events": [
+        {
+          "id": "retreat",
+          "kind": "walk",
+          "at": {
+            "word_index": 1
+          },
+          "until": {
+            "word_index": 9
+          },
+          "actor": "zero",
+          "to": [
+            325,
+            1200
+          ]
+        }
+      ],
+      "sound": "none",
+      "tension": 0.96,
+      "detail": "sparse"
+    },
+    {
+      "id": "payoff",
+      "text": "The airlock remains shut. Beside you, the monitor updates again. Now it counts three crew members.",
+      "environment": "spaceship",
+      "action_word": "updates",
+      "hit_word": "three",
+      "camera": {
+        "mode": "static",
+        "from": [
+          595,
+          795,
+          1.15
+        ]
+      },
+      "actors": [
+        {
+          "id": "zero",
+          "x": 325,
+          "y": 1200,
+          "look": 1,
+          "reaction": "uneasy"
+        }
+      ],
+      "objects": [
+        {
+          "id": "signal",
+          "type": "monitor",
+          "x": 660,
+          "y": 760,
+          "scale": 1,
+          "lines": [
+            "SOURCE:",
+            "YOUR SUIT"
+          ],
+          "layer": "back",
+          "motion": "change",
+          "after": [
+            "CREW: 3"
+          ]
+        },
+        {
+          "id": "exit_door",
+          "type": "door",
+          "x": 1080,
+          "y": 1100,
+          "open": false
+        }
+      ],
+      "events": [],
+      "sound": "alarm",
+      "tension": 1,
+      "detail": "sparse"
+    }
+  ]
+}

@@ -1,0 +1,310 @@
+{
+  "schema": 1,
+  "id": "v73_remote_control",
+  "title": "Remote Control",
+  "voice": "am_michael",
+  "speed": 1.0,
+  "script": "Your next move appeared on a screen. It told you to raise your hand. You tried to resist, but your arm rose anyway, as if someone else were controlling it. Then your feet carried you toward a steel door. The red lock light came on. You stopped. The door opened by itself, and a second version of you walked inside. You raised your arm again. The other one copied every movement, without a moment of hesitation. The monitor displayed one final message: remote control connected. Neither of you was making the decisions.",
+  "hooks": [
+    "Your next move appeared on a screen.",
+    "What if your body stopped obeying you?",
+    "Someone else was moving your hands.",
+    "You tried to move, but your body refused.",
+    "A machine predicted every move you made."
+  ],
+  "selected_hook": "Your next move appeared on a screen.",
+  "impact_words": [
+    "move",
+    "resist",
+    "red",
+    "second",
+    "copied",
+    "connected"
+  ],
+  "beats": [
+    {
+      "text": "Your next move appeared on a screen. It told you to raise your hand.",
+      "environment": "laboratory",
+      "action_word": "appeared",
+      "hit_word": "raise",
+      "camera": {
+        "from": [
+          540,
+          820,
+          1.03
+        ],
+        "to": [
+          560,
+          795,
+          1.13
+        ]
+      },
+      "objects": [
+        {
+          "type": "monitor",
+          "x": 660,
+          "y": 610,
+          "scale": 1.15,
+          "motion": "change",
+          "lines": [
+            "SUBJECT ZERO"
+          ],
+          "after": [
+            "NEXT ACTION",
+            "RAISE HAND"
+          ]
+        }
+      ],
+      "actors": [
+        {
+          "x": 320,
+          "y": 1260,
+          "scale": 1.22,
+          "motion": "look_up"
+        }
+      ],
+      "sound": "electric",
+      "tension": 0.24,
+      "effect": "none"
+    },
+    {
+      "text": "You tried to resist, but your arm rose anyway, as if someone else were controlling it.",
+      "environment": "laboratory",
+      "action_word": "arm",
+      "hit_word": "rose",
+      "camera": {
+        "from": [
+          500,
+          840,
+          1.1
+        ],
+        "to": [
+          480,
+          845,
+          1.18
+        ]
+      },
+      "objects": [
+        {
+          "type": "monitor",
+          "x": 660,
+          "y": 610,
+          "scale": 1.15,
+          "motion": "static",
+          "lines": [
+            "NEXT ACTION",
+            "RAISE HAND"
+          ]
+        }
+      ],
+      "actors": [
+        {
+          "x": 320,
+          "y": 1260,
+          "scale": 1.22,
+          "motion": "raise"
+        }
+      ],
+      "sound": "tension",
+      "tension": 0.4,
+      "effect": "none"
+    },
+    {
+      "text": "Then your feet carried you toward a steel door. The red lock light came on.",
+      "environment": "laboratory",
+      "action_word": "feet",
+      "hit_word": "red",
+      "camera": {
+        "from": [
+          540,
+          870,
+          1.0
+        ],
+        "to": [
+          600,
+          855,
+          1.08
+        ]
+      },
+      "objects": [
+        {
+          "type": "door",
+          "x": 700,
+          "y": 1080,
+          "scale": 1.05,
+          "motion": "lock"
+        }
+      ],
+      "actors": [
+        {
+          "x": 280,
+          "y": 1250,
+          "scale": 1.22,
+          "motion": "walk",
+          "to_x": 475,
+          "to_y": 1190,
+          "begin": 0.05,
+          "finish": 0.6
+        }
+      ],
+      "sound": "door",
+      "tension": 0.55,
+      "effect": "none"
+    },
+    {
+      "text": "You stopped. The door opened by itself, and a second version of you walked inside.",
+      "environment": "laboratory",
+      "action_word": "opened",
+      "hit_word": "inside",
+      "camera": {
+        "from": [
+          540,
+          850,
+          1.03
+        ],
+        "to": [
+          570,
+          875,
+          1.08
+        ]
+      },
+      "objects": [
+        {
+          "type": "door",
+          "x": 700,
+          "y": 1080,
+          "scale": 1.05,
+          "motion": "open"
+        }
+      ],
+      "actors": [
+        {
+          "x": 310,
+          "y": 1260,
+          "scale": 1.22,
+          "motion": "startle",
+          "look": 1
+        },
+        {
+          "x": 700,
+          "y": 1080,
+          "scale": 0.82,
+          "motion": "enter",
+          "to_x": 690,
+          "to_y": 1290,
+          "to_scale": 1.13,
+          "begin": 0.5,
+          "finish": 0.94,
+          "visible_after": "action",
+          "visible_delay": 0.55,
+          "look": -1
+        }
+      ],
+      "sound": "door",
+      "tension": 0.75,
+      "effect": "none"
+    },
+    {
+      "text": "You raised your arm again. The other one copied every movement, without a moment of hesitation.",
+      "environment": "laboratory",
+      "action_word": "raised",
+      "hit_word": "copied",
+      "camera": {
+        "from": [
+          530,
+          870,
+          1.04
+        ],
+        "to": [
+          520,
+          850,
+          1.1
+        ]
+      },
+      "objects": [],
+      "actors": [
+        {
+          "x": 310,
+          "y": 1260,
+          "scale": 1.22,
+          "motion": "raise",
+          "look": 1
+        },
+        {
+          "x": 710,
+          "y": 1260,
+          "scale": 1.22,
+          "motion": "raise",
+          "look": -1
+        }
+      ],
+      "sound": "tension",
+      "tension": 0.88,
+      "effect": "none"
+    },
+    {
+      "text": "The monitor displayed one final message: remote control connected. Neither of you was making the decisions.",
+      "environment": "laboratory",
+      "action_word": "displayed",
+      "hit_word": "connected",
+      "camera": {
+        "from": [
+          540,
+          820,
+          1.05
+        ],
+        "to": [
+          540,
+          760,
+          1.16
+        ]
+      },
+      "objects": [
+        {
+          "type": "monitor",
+          "x": 540,
+          "y": 600,
+          "scale": 1.28,
+          "motion": "change",
+          "lines": [
+            "SUBJECT ZERO"
+          ],
+          "after": [
+            "REMOTE CONTROL",
+            "CONNECTED"
+          ]
+        }
+      ],
+      "actors": [
+        {
+          "x": 310,
+          "y": 1290,
+          "scale": 1.22,
+          "motion": "look_up"
+        },
+        {
+          "x": 720,
+          "y": 1290,
+          "scale": 1.22,
+          "motion": "look_up",
+          "look": -1
+        }
+      ],
+      "sound": "reveal",
+      "tension": 1.0,
+      "effect": "none"
+    }
+  ],
+  "publishing": {
+    "title": "Your Body Was Never Yours",
+    "description": "A laboratory monitor predicts your next move. Then your own body stops obeying you. An original Subject Zero science-fiction horror short.",
+    "tags": [
+      "Subject Zero",
+      "sci-fi horror",
+      "animated horror",
+      "psychological horror",
+      "shorts"
+    ],
+    "cover_brief": "Two identical Subject Zero figures beneath a glowing monitor. Tight framing, contrasting amber text and dark laboratory. Optional cover text: WHO IS IN CONTROL? No extra characters or fabricated claims."
+  }
+}

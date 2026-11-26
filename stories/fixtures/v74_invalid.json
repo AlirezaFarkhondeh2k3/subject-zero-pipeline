@@ -1,0 +1,392 @@
+{
+  "schema": 2,
+  "id": "v74_invalid",
+  "title": "The Keycard (interaction fixture)",
+  "voice": "am_michael",
+  "speed": 1.0,
+  "impact_words": [
+    "KEYCARD",
+    "DOUBLE",
+    "DOOR",
+    "ALARM",
+    "FALL"
+  ],
+  "scenes": [
+    {
+      "id": "exchange",
+      "text": "You reached for a warm keycard, grabbed it, walked toward your double, stopped, offered the card, and watched them take it before they dropped it onto the concrete floor.",
+      "environment": "bunker",
+      "action_word": "reached",
+      "hit_word": "dropped",
+      "camera": {
+        "from": [
+          540,
+          920,
+          1.0
+        ],
+        "to": [
+          550,
+          900,
+          1.07
+        ]
+      },
+      "actors": [
+        {
+          "id": "zero",
+          "x": 280,
+          "y": 1200
+        },
+        {
+          "id": "double",
+          "x": 665,
+          "y": 1200,
+          "look": -1
+        }
+      ],
+      "objects": [
+        {
+          "id": "card",
+          "type": "keycard",
+          "x": 360,
+          "y": 990
+        }
+      ],
+      "events": [
+        {
+          "id": "take_card",
+          "kind": "teleport",
+          "at": {
+            "word_index": 1
+          },
+          "actor": "zero",
+          "object": "card",
+          "sound": "electric",
+          "until": {
+            "word_index": 6
+          }
+        },
+        {
+          "id": "carry_card",
+          "kind": "walk",
+          "at": {
+            "word_index": 8
+          },
+          "actor": "zero",
+          "to": [
+            475,
+            1200
+          ],
+          "until": {
+            "word_index": 12
+          }
+        },
+        {
+          "id": "give_card",
+          "kind": "handoff",
+          "at": {
+            "word_index": 13
+          },
+          "actor": "zero",
+          "other": "double",
+          "object": "card",
+          "hand": "left",
+          "until": {
+            "word_index": 19
+          }
+        },
+        {
+          "id": "drop_card",
+          "kind": "release",
+          "at": {
+            "word_index": 23
+          },
+          "actor": "double",
+          "object": "card",
+          "sound": "impact"
+        }
+      ],
+      "tension": 0.4,
+      "detail": "dense"
+    },
+    {
+      "id": "control",
+      "text": "You moved closer to the console, stopped beside it, reached for its glowing control, and pressed it. The lights changed.",
+      "environment": "laboratory",
+      "action_word": "reached",
+      "hit_word": "changed",
+      "camera": {
+        "from": [
+          540,
+          920,
+          1.0
+        ],
+        "to": [
+          550,
+          900,
+          1.07
+        ]
+      },
+      "actors": [
+        {
+          "id": "zero",
+          "x": 325,
+          "y": 1200
+        }
+      ],
+      "objects": [
+        {
+          "id": "console_a",
+          "type": "console",
+          "x": 600,
+          "y": 1200
+        }
+      ],
+      "events": [
+        {
+          "id": "approach_console",
+          "kind": "walk",
+          "at": {
+            "word_index": 1
+          },
+          "actor": "zero",
+          "to": [
+            445,
+            1200
+          ],
+          "until": {
+            "word_index": 6
+          }
+        },
+        {
+          "id": "touch_console",
+          "kind": "interact",
+          "at": {
+            "word_index": 9
+          },
+          "actor": "zero",
+          "object": "console_a",
+          "sound": "power",
+          "until": {
+            "word_index": 15
+          }
+        }
+      ],
+      "tension": 0.55,
+      "detail": "standard",
+      "transition": {
+        "kind": "dip",
+        "frames": 4
+      }
+    },
+    {
+      "id": "passage",
+      "text": "An open door waited ahead. You walked through its empty frame and stopped beyond the threshold. Nothing moved behind you.",
+      "environment": "bunker",
+      "action_word": "walked",
+      "hit_word": "threshold",
+      "camera": {
+        "mode": "track",
+        "target": "zero",
+        "from": [
+          0,
+          -225,
+          1.08
+        ],
+        "to": [
+          0,
+          -220,
+          1.04
+        ]
+      },
+      "actors": [
+        {
+          "id": "zero",
+          "x": 540,
+          "y": 1295
+        }
+      ],
+      "objects": [
+        {
+          "id": "exit_door",
+          "type": "door",
+          "x": 540,
+          "y": 1120,
+          "open": true
+        }
+      ],
+      "events": [
+        {
+          "id": "pass_door",
+          "kind": "walk",
+          "at": {
+            "word_index": 6
+          },
+          "actor": "zero",
+          "to": [
+            540,
+            1060
+          ],
+          "until": {
+            "word_index": 12
+          }
+        }
+      ],
+      "tension": 0.65,
+      "detail": "sparse"
+    },
+    {
+      "id": "seat",
+      "text": "In the observation room, you sat down on a chair, listened, then rose to your feet before an alarm sounded.",
+      "environment": "spaceship",
+      "action_word": "sat",
+      "hit_word": "alarm",
+      "camera": {
+        "from": [
+          540,
+          920,
+          1.0
+        ],
+        "to": [
+          550,
+          900,
+          1.07
+        ]
+      },
+      "actors": [
+        {
+          "id": "zero",
+          "x": 510,
+          "y": 1210
+        }
+      ],
+      "objects": [
+        {
+          "id": "seat_a",
+          "type": "chair",
+          "x": 530,
+          "y": 1200
+        }
+      ],
+      "events": [
+        {
+          "id": "sit_down",
+          "kind": "sit",
+          "at": {
+            "word_index": 5
+          },
+          "actor": "zero",
+          "object": "seat_a",
+          "until": {
+            "word_index": 9
+          }
+        },
+        {
+          "id": "stand_up",
+          "kind": "stand",
+          "at": {
+            "word_index": 12
+          },
+          "actor": "zero",
+          "until": {
+            "word_index": 15
+          }
+        },
+        {
+          "id": "alarm_react",
+          "kind": "react",
+          "at": {
+            "word_index": 18
+          },
+          "actor": "zero",
+          "reaction": "startled",
+          "until": {
+            "word_index": 19
+          }
+        }
+      ],
+      "tension": 0.8,
+      "sound": "alarm"
+    },
+    {
+      "id": "fall",
+      "text": "You ran toward the window until a violent tremor made you stumble, fall, and stare at the black sky.",
+      "environment": "spaceship",
+      "action_word": "ran",
+      "hit_word": "fall",
+      "camera": {
+        "from": [
+          540,
+          940,
+          1.0
+        ],
+        "to": [
+          565,
+          900,
+          1.07
+        ],
+        "shake": 12
+      },
+      "actors": [
+        {
+          "id": "zero",
+          "x": 250,
+          "y": 1250
+        }
+      ],
+      "objects": [
+        {
+          "id": "view_a",
+          "type": "window",
+          "x": 540,
+          "y": 590,
+          "scale": 1.0,
+          "view": "stars"
+        }
+      ],
+      "events": [
+        {
+          "id": "escape_run",
+          "kind": "run",
+          "at": {
+            "word_index": 1
+          },
+          "actor": "zero",
+          "to": [
+            560,
+            1250
+          ],
+          "until": {
+            "word_index": 4
+          }
+        },
+        {
+          "id": "fear",
+          "kind": "react",
+          "at": {
+            "word_index": 7
+          },
+          "actor": "zero",
+          "reaction": "startled",
+          "object": "view_a",
+          "until": {
+            "word_index": 8
+          }
+        },
+        {
+          "id": "collapse",
+          "kind": "fall",
+          "at": {
+            "word_index": 11
+          },
+          "actor": "zero",
+          "sound": "impact",
+          "until": {
+            "word_index": 14
+          }
+        }
+      ],
+      "effect": "power_failure",
+      "tension": 1.0
+    }
+  ]
+}

@@ -1,0 +1,314 @@
+{
+  "schema": 1,
+  "id": "last_evacuation",
+  "title": "The Last Evacuation",
+  "voice": "am_michael",
+  "speed": 1.0,
+  "impact_words": [
+    "EVACUATE",
+    "EMPTY",
+    "FOLLOW",
+    "ALONE",
+    "EARTH",
+    "GONE"
+  ],
+  "scenes": [
+    {
+      "text": "Your phone suddenly rang at midnight, with a message telling you to evacuate before sunrise.",
+      "environment": "bedroom",
+      "action_word": "rang",
+      "hit_word": "evacuate",
+      "sound": "phone",
+      "tension": 0.2,
+      "effect": "none",
+      "camera": {
+        "from": [
+          540,
+          830,
+          1.15
+        ],
+        "to": [
+          590,
+          820,
+          1.23
+        ]
+      },
+      "objects": [
+        {
+          "type": "phone",
+          "x": 785,
+          "y": 747,
+          "scale": 0.68,
+          "motion": "ring",
+          "lines": [
+            "NO SIGNAL"
+          ],
+          "after": [
+            "EVACUATE",
+            "NOW"
+          ]
+        }
+      ],
+      "actors": [
+        {
+          "x": 550,
+          "y": 1180,
+          "scale": 1.24,
+          "motion": "grab",
+          "target": 0
+        }
+      ]
+    },
+    {
+      "text": "Outside, the city was empty, except for a driverless car waiting in the rain.",
+      "environment": "city",
+      "action_word": "empty",
+      "hit_word": "waiting",
+      "sound": "tension",
+      "tension": 0.38,
+      "effect": "rain",
+      "camera": {
+        "from": [
+          540,
+          900,
+          1.0
+        ],
+        "to": [
+          560,
+          910,
+          1.08
+        ]
+      },
+      "objects": [
+        {
+          "type": "vehicle",
+          "x": 700,
+          "y": 1030,
+          "scale": 0.74,
+          "motion": "static"
+        }
+      ],
+      "actors": [
+        {
+          "x": 280,
+          "y": 1260,
+          "scale": 1.2,
+          "motion": "walk",
+          "to_x": 400,
+          "to_y": 1195
+        }
+      ]
+    },
+    {
+      "text": "It took you into the forest, where you ran toward the only light you could see.",
+      "environment": "forest",
+      "action_word": "ran",
+      "hit_word": "light",
+      "sound": "footsteps",
+      "tension": 0.52,
+      "effect": "none",
+      "camera": {
+        "from": [
+          540,
+          900,
+          1.0
+        ],
+        "to": [
+          540,
+          870,
+          1.13
+        ]
+      },
+      "objects": [
+        {
+          "type": "equipment",
+          "x": 690,
+          "y": 740,
+          "scale": 0.46,
+          "motion": "static",
+          "beacon": true
+        }
+      ],
+      "actors": [
+        {
+          "x": 260,
+          "y": 1290,
+          "scale": 1.15,
+          "motion": "run",
+          "to_x": 525,
+          "to_y": 1080,
+          "to_scale": 0.9
+        }
+      ]
+    },
+    {
+      "text": "A steel door opened beneath the trees, and you stepped inside an abandoned bunker.",
+      "environment": "bunker",
+      "action_word": "opened",
+      "hit_word": "bunker",
+      "sound": "door",
+      "tension": 0.62,
+      "effect": "none",
+      "camera": {
+        "from": [
+          540,
+          820,
+          1.08
+        ],
+        "to": [
+          580,
+          840,
+          1.12
+        ]
+      },
+      "objects": [
+        {
+          "type": "door",
+          "x": 650,
+          "y": 1085,
+          "scale": 1.12,
+          "motion": "open"
+        }
+      ],
+      "actors": [
+        {
+          "x": 320,
+          "y": 1250,
+          "scale": 1.18,
+          "motion": "enter",
+          "to_x": 650,
+          "to_y": 1080,
+          "to_scale": 0.9,
+          "begin": 0.48,
+          "finish": 0.94
+        }
+      ]
+    },
+    {
+      "text": "A monitor lit up, tracking your movements, with just one word beneath your name: alone.",
+      "environment": "laboratory",
+      "action_word": "lit",
+      "hit_word": "alone",
+      "sound": "electric",
+      "tension": 0.76,
+      "effect": "none",
+      "camera": {
+        "from": [
+          540,
+          810,
+          1.12
+        ],
+        "to": [
+          550,
+          790,
+          1.19
+        ]
+      },
+      "objects": [
+        {
+          "type": "monitor",
+          "x": 620,
+          "y": 600,
+          "scale": 1.12,
+          "motion": "flicker",
+          "lines": [
+            "EVACUATION",
+            "TRACKING"
+          ],
+          "after": [
+            "SUBJECT ZERO",
+            "TRACKING ACTIVE",
+            "ALONE"
+          ]
+        }
+      ],
+      "actors": [
+        {
+          "x": 315,
+          "y": 1250,
+          "scale": 1.22,
+          "motion": "look_up"
+        }
+      ]
+    },
+    {
+      "text": "You touched a glowing control, and the floor shook as the escape capsule launched.",
+      "environment": "laboratory",
+      "action_word": "touched",
+      "hit_word": "launched",
+      "sound": "power",
+      "tension": 0.88,
+      "effect": "flicker",
+      "camera": {
+        "from": [
+          540,
+          845,
+          1.1
+        ],
+        "to": [
+          555,
+          835,
+          1.16
+        ],
+        "shake": 16
+      },
+      "objects": [
+        {
+          "type": "equipment",
+          "x": 675,
+          "y": 835,
+          "scale": 0.94,
+          "motion": "activate"
+        }
+      ],
+      "actors": [
+        {
+          "x": 435,
+          "y": 1170,
+          "scale": 1.22,
+          "motion": "interact",
+          "target": 0
+        }
+      ]
+    },
+    {
+      "text": "Through its window, you watched the Earth fade into darkness, and realized everyone else was already gone.",
+      "environment": "spaceship",
+      "action_word": "fade",
+      "hit_word": "gone",
+      "sound": "reveal",
+      "tension": 1.0,
+      "effect": "none",
+      "camera": {
+        "from": [
+          540,
+          820,
+          1.0
+        ],
+        "to": [
+          540,
+          755,
+          1.14
+        ]
+      },
+      "objects": [
+        {
+          "type": "window",
+          "x": 540,
+          "y": 540,
+          "scale": 1.04,
+          "motion": "darken",
+          "view": "earth"
+        }
+      ],
+      "actors": [
+        {
+          "x": 500,
+          "y": 1260,
+          "scale": 1.26,
+          "motion": "look_up"
+        }
+      ]
+    }
+  ]
+}

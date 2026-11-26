@@ -1,0 +1,452 @@
+{
+  "schema": 2,
+  "id": "v76_orbital_silence",
+  "title": "Orbital Silence",
+  "script": "Your ship receives a distress call dated tomorrow. It comes from this room. You moved closer to the console, stopped beside it, reached for its glowing control, and pressed it. The lights changed. In the observation room, you sat down on a chair, listened, then rose to your feet before an alarm sounded. You ran toward the window until a violent tremor made you stumble, fall, and stare at the black sky. The monitor prints one final warning: do not answer. The transmission is still waiting. You stay perfectly still, hoping the silence will last until tomorrow.",
+  "hooks": [
+    "Your ship receives a distress call dated tomorrow. It comes from this room.",
+    "Your ship receives a call from tomorrow.",
+    "The distress call is coming from your own ship.",
+    "What if tomorrow called you today?",
+    "The warning says not to answer."
+  ],
+  "selected_hook": "Your ship receives a distress call dated tomorrow. It comes from this room.",
+  "voice": "am_michael",
+  "speed": 1.0,
+  "impact_words": [
+    "tomorrow",
+    "alarm",
+    "fall",
+    "answer"
+  ],
+  "beats": [
+    {
+      "id": "distress",
+      "text": "Your ship receives a distress call dated tomorrow. It comes from this room.",
+      "action_word": "receives",
+      "hit_word": "tomorrow",
+      "direction": {
+        "template": "establish",
+        "environment": "spaceship",
+        "participants": [
+          {
+            "id": "zero",
+            "x": 300,
+            "y": 1200,
+            "reaction": "uneasy"
+          }
+        ],
+        "objects": [
+          {
+            "id": "distress_display",
+            "type": "monitor",
+            "x": 660,
+            "y": 760,
+            "layer": "back",
+            "lines": [
+              "CALL: TOMORROW"
+            ]
+          }
+        ],
+        "events": [],
+        "sound": "tension",
+        "tension": 0.4
+      },
+      "requirements": [
+        {
+          "id": "show_actor_zero",
+          "kind": "show_actor",
+          "actor": "zero"
+        },
+        {
+          "id": "show_object_distress_display",
+          "kind": "show_object",
+          "object": "distress_display"
+        }
+      ]
+    },
+    {
+      "id": "control",
+      "text": "You moved closer to the console, stopped beside it, reached for its glowing control, and pressed it. The lights changed.",
+      "environment": "spaceship",
+      "action_word": "reached",
+      "hit_word": "changed",
+      "camera": {
+        "mode": "static",
+        "from": [
+          480,
+          1000,
+          1.15
+        ]
+      },
+      "actors": [
+        {
+          "id": "zero",
+          "x": 325,
+          "y": 1200
+        }
+      ],
+      "objects": [
+        {
+          "id": "console_a",
+          "type": "console",
+          "x": 600,
+          "y": 1200
+        }
+      ],
+      "events": [
+        {
+          "id": "approach_console",
+          "kind": "walk",
+          "at": {
+            "word_index": 1
+          },
+          "actor": "zero",
+          "to": [
+            445,
+            1200
+          ],
+          "until": {
+            "word_index": 6
+          }
+        },
+        {
+          "id": "touch_console",
+          "kind": "interact",
+          "at": {
+            "word_index": 9
+          },
+          "actor": "zero",
+          "object": "console_a",
+          "sound": "power",
+          "until": {
+            "word_index": 15
+          }
+        }
+      ],
+      "tension": 0.55,
+      "detail": "standard",
+      "transition": {
+        "kind": "cut"
+      },
+      "requirements": [
+        {
+          "id": "show_actor_zero",
+          "kind": "show_actor",
+          "actor": "zero"
+        },
+        {
+          "id": "show_object_console_a",
+          "kind": "show_object",
+          "object": "console_a"
+        },
+        {
+          "id": "depict_event_approach_console",
+          "kind": "depict_event",
+          "event": "approach_console",
+          "actor": "zero"
+        },
+        {
+          "id": "depict_event_touch_console",
+          "kind": "depict_event",
+          "event": "touch_console",
+          "actor": "zero",
+          "object": "console_a"
+        }
+      ],
+      "reset_entities": [
+        "zero"
+      ]
+    },
+    {
+      "id": "seat",
+      "text": "In the observation room, you sat down on a chair, listened, then rose to your feet before an alarm sounded.",
+      "environment": "spaceship",
+      "action_word": "sat",
+      "hit_word": "alarm",
+      "camera": {
+        "mode": "static",
+        "from": [
+          500,
+          1000,
+          1.25
+        ]
+      },
+      "actors": [
+        {
+          "id": "zero",
+          "x": 405,
+          "y": 1200
+        }
+      ],
+      "objects": [
+        {
+          "id": "seat_a",
+          "type": "chair",
+          "x": 530,
+          "y": 1200
+        }
+      ],
+      "events": [
+        {
+          "id": "sit_down",
+          "kind": "sit",
+          "at": {
+            "word_index": 5
+          },
+          "actor": "zero",
+          "object": "seat_a",
+          "until": {
+            "word_index": 9
+          }
+        },
+        {
+          "id": "stand_up",
+          "kind": "stand",
+          "at": {
+            "word_index": 12
+          },
+          "actor": "zero",
+          "until": {
+            "word_index": 15
+          }
+        },
+        {
+          "id": "alarm_react",
+          "kind": "react",
+          "at": {
+            "word_index": 18
+          },
+          "actor": "zero",
+          "reaction": "startled",
+          "until": {
+            "word_index": 19
+          }
+        }
+      ],
+      "tension": 0.8,
+      "sound": "alarm",
+      "requirements": [
+        {
+          "id": "show_actor_zero",
+          "kind": "show_actor",
+          "actor": "zero"
+        },
+        {
+          "id": "show_object_seat_a",
+          "kind": "show_object",
+          "object": "seat_a"
+        },
+        {
+          "id": "depict_event_sit_down",
+          "kind": "depict_event",
+          "event": "sit_down",
+          "actor": "zero",
+          "object": "seat_a"
+        },
+        {
+          "id": "depict_event_stand_up",
+          "kind": "depict_event",
+          "event": "stand_up",
+          "actor": "zero"
+        },
+        {
+          "id": "depict_event_alarm_react",
+          "kind": "depict_event",
+          "event": "alarm_react",
+          "actor": "zero"
+        }
+      ],
+      "reset_entities": [
+        "zero"
+      ]
+    },
+    {
+      "id": "fall",
+      "text": "You ran toward the window until a violent tremor made you stumble, fall, and stare at the black sky.",
+      "environment": "spaceship",
+      "action_word": "ran",
+      "hit_word": "fall",
+      "camera": {
+        "from": [
+          540,
+          940,
+          1.0
+        ],
+        "shake": 6,
+        "mode": "static"
+      },
+      "actors": [
+        {
+          "id": "zero",
+          "x": 250,
+          "y": 1250
+        }
+      ],
+      "objects": [
+        {
+          "id": "view_a",
+          "type": "window",
+          "x": 540,
+          "y": 590,
+          "scale": 1.0,
+          "view": "stars"
+        }
+      ],
+      "events": [
+        {
+          "id": "escape_run",
+          "kind": "run",
+          "at": {
+            "word_index": 1
+          },
+          "actor": "zero",
+          "to": [
+            560,
+            1250
+          ],
+          "until": {
+            "word_index": 4
+          }
+        },
+        {
+          "id": "fear",
+          "kind": "react",
+          "at": {
+            "word_index": 7
+          },
+          "actor": "zero",
+          "reaction": "startled",
+          "object": "view_a",
+          "until": {
+            "word_index": 8
+          }
+        },
+        {
+          "id": "collapse",
+          "kind": "fall",
+          "at": {
+            "word_index": 11
+          },
+          "actor": "zero",
+          "sound": "impact",
+          "until": {
+            "word_index": 14
+          }
+        }
+      ],
+      "effect": "power_failure",
+      "tension": 1.0,
+      "requirements": [
+        {
+          "id": "show_actor_zero",
+          "kind": "show_actor",
+          "actor": "zero"
+        },
+        {
+          "id": "show_object_view_a",
+          "kind": "show_object",
+          "object": "view_a"
+        },
+        {
+          "id": "depict_event_escape_run",
+          "kind": "depict_event",
+          "event": "escape_run",
+          "actor": "zero"
+        },
+        {
+          "id": "depict_event_fear",
+          "kind": "depict_event",
+          "event": "fear",
+          "actor": "zero",
+          "object": "view_a"
+        },
+        {
+          "id": "depict_event_collapse",
+          "kind": "depict_event",
+          "event": "collapse",
+          "actor": "zero"
+        }
+      ],
+      "reset_entities": [
+        "zero"
+      ]
+    },
+    {
+      "id": "last_warning",
+      "text": "The monitor prints one final warning: do not answer. The transmission is still waiting.",
+      "action_word": "prints",
+      "hit_word": "answer",
+      "direction": {
+        "template": "prop_reveal",
+        "environment": "spaceship",
+        "participants": [],
+        "objects": [
+          {
+            "id": "distress_display",
+            "type": "monitor",
+            "x": 660,
+            "y": 760,
+            "layer": "back",
+            "motion": "change",
+            "lines": [
+              "CALL: TOMORROW"
+            ],
+            "after": [
+              "DO NOT ANSWER"
+            ]
+          }
+        ],
+        "events": [],
+        "sound": "reveal",
+        "tension": 1
+      },
+      "requirements": [
+        {
+          "id": "show_object_distress_display",
+          "kind": "show_object",
+          "object": "distress_display"
+        }
+      ]
+    },
+    {
+      "id": "silence",
+      "text": "You stay perfectly still, hoping the silence will last until tomorrow.",
+      "action_word": "stay",
+      "hit_word": "tomorrow",
+      "direction": {
+        "template": "reaction",
+        "environment": "spaceship",
+        "participants": [
+          {
+            "id": "zero",
+            "x": 540,
+            "y": 1250,
+            "reaction": "uneasy"
+          }
+        ],
+        "objects": [],
+        "events": [],
+        "tension": 1
+      },
+      "requirements": [
+        {
+          "id": "show_actor_zero",
+          "kind": "show_actor",
+          "actor": "zero"
+        }
+      ]
+    }
+  ],
+  "publishing": {
+    "title": "Orbital Silence",
+    "description": "A distress message arrives one day too early. Fictional Subject Zero engineering test.",
+    "tags": [
+      "science fiction",
+      "horror",
+      "animation",
+      "subject zero"
+    ],
+    "cover_brief": "Vertical frame: Subject Zero and the visible anomaly; no additional visual claims."
+  }
+}

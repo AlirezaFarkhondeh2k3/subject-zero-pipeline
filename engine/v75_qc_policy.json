@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "lufs_min": -15.0, "lufs_max": -13.0, "true_peak_max": -1.0,
+  "native_fraction_min": 0.8, "word_coverage_min": 0.85, "word_coverage_max": 0.95,
+  "max_speech_gap_s": 0.5, "score_floor_rms": 0.003, "bed_floor_rms": 0.0003,
+  "av_tolerance_s": 0.065, "blank_frames": 12, "freeze_frames": 24,
+  "blank_std": 2.0, "blank_low": 8.0, "blank_high": 247.0, "near_freeze_difference": 1.0,
+  "continuity_position_px": 12, "continuity_scale": 0.05
+}

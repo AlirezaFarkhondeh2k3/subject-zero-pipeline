@@ -1,0 +1,663 @@
+{
+  "schema": 1,
+  "environments": {
+    "station": {
+      "wide_center": [
+        540,
+        770
+      ],
+      "actors": {
+        "left": {
+          "x": 280,
+          "y": 1020,
+          "scale": 1
+        },
+        "right": {
+          "x": 700,
+          "y": 1020,
+          "scale": 1
+        },
+        "center": {
+          "x": 540,
+          "y": 1020,
+          "scale": 1
+        }
+      },
+      "objects": {
+        "clue": {
+          "x": 660,
+          "y": 580,
+          "scale": 1,
+          "layer": "back",
+          "types": [
+            "monitor",
+            "board",
+            "window",
+            "clock",
+            "phone"
+          ]
+        },
+        "card": {
+          "x": 360,
+          "y": 810,
+          "scale": 1,
+          "layer": "depth",
+          "types": [
+            "keycard",
+            "canister"
+          ]
+        },
+        "exit": {
+          "x": 960,
+          "y": 940,
+          "scale": 1,
+          "layer": "depth",
+          "types": [
+            "door"
+          ]
+        },
+        "console": {
+          "x": 600,
+          "y": 1020,
+          "scale": 1,
+          "layer": "depth",
+          "types": [
+            "console"
+          ]
+        },
+        "seat": {
+          "x": 530,
+          "y": 1020,
+          "scale": 1,
+          "layer": "depth",
+          "types": [
+            "chair"
+          ]
+        }
+      }
+    },
+    "bedroom": {
+      "wide_center": [
+        540,
+        920
+      ],
+      "actors": {
+        "left": {
+          "x": 280,
+          "y": 1170,
+          "scale": 1
+        },
+        "right": {
+          "x": 700,
+          "y": 1170,
+          "scale": 1
+        },
+        "center": {
+          "x": 540,
+          "y": 1170,
+          "scale": 1
+        }
+      },
+      "objects": {
+        "clue": {
+          "x": 660,
+          "y": 730,
+          "scale": 1,
+          "layer": "back",
+          "types": [
+            "monitor",
+            "board",
+            "window",
+            "clock",
+            "phone"
+          ]
+        },
+        "card": {
+          "x": 360,
+          "y": 960,
+          "scale": 1,
+          "layer": "depth",
+          "types": [
+            "keycard",
+            "canister"
+          ]
+        },
+        "exit": {
+          "x": 960,
+          "y": 1090,
+          "scale": 1,
+          "layer": "depth",
+          "types": [
+            "door"
+          ]
+        },
+        "console": {
+          "x": 600,
+          "y": 1170,
+          "scale": 1,
+          "layer": "depth",
+          "types": [
+            "console"
+          ]
+        },
+        "seat": {
+          "x": 530,
+          "y": 1170,
+          "scale": 1,
+          "layer": "depth",
+          "types": [
+            "chair"
+          ]
+        }
+      }
+    },
+    "laboratory": {
+      "wide_center": [
+        540,
+        950
+      ],
+      "actors": {
+        "left": {
+          "x": 280,
+          "y": 1200,
+          "scale": 1
+        },
+        "right": {
+          "x": 700,
+          "y": 1200,
+          "scale": 1
+        },
+        "center": {
+          "x": 540,
+          "y": 1200,
+          "scale": 1
+        }
+      },
+      "objects": {
+        "clue": {
+          "x": 660,
+          "y": 760,
+          "scale": 1,
+          "layer": "back",
+          "types": [
+            "monitor",
+            "board",
+            "window",
+            "clock",
+            "phone"
+          ]
+        },
+        "card": {
+          "x": 360,
+          "y": 990,
+          "scale": 1,
+          "layer": "depth",
+          "types": [
+            "keycard",
+            "canister"
+          ]
+        },
+        "exit": {
+          "x": 960,
+          "y": 1120,
+          "scale": 1,
+          "layer": "depth",
+          "types": [
+            "door"
+          ]
+        },
+        "console": {
+          "x": 600,
+          "y": 1200,
+          "scale": 1,
+          "layer": "depth",
+          "types": [
+            "console"
+          ]
+        },
+        "seat": {
+          "x": 530,
+          "y": 1200,
+          "scale": 1,
+          "layer": "depth",
+          "types": [
+            "chair"
+          ]
+        }
+      }
+    },
+    "city": {
+      "wide_center": [
+        540,
+        690
+      ],
+      "actors": {
+        "left": {
+          "x": 280,
+          "y": 940,
+          "scale": 1
+        },
+        "right": {
+          "x": 700,
+          "y": 940,
+          "scale": 1
+        },
+        "center": {
+          "x": 540,
+          "y": 940,
+          "scale": 1
+        }
+      },
+      "objects": {
+        "clue": {
+          "x": 660,
+          "y": 500,
+          "scale": 1,
+          "layer": "back",
+          "types": [
+            "monitor",
+            "board",
+            "window",
+            "clock",
+            "phone"
+          ]
+        },
+        "card": {
+          "x": 360,
+          "y": 730,
+          "scale": 1,
+          "layer": "depth",
+          "types": [
+            "keycard",
+            "canister"
+          ]
+        },
+        "exit": {
+          "x": 960,
+          "y": 860,
+          "scale": 1,
+          "layer": "depth",
+          "types": [
+            "door"
+          ]
+        },
+        "console": {
+          "x": 600,
+          "y": 940,
+          "scale": 1,
+          "layer": "depth",
+          "types": [
+            "console"
+          ]
+        },
+        "seat": {
+          "x": 530,
+          "y": 940,
+          "scale": 1,
+          "layer": "depth",
+          "types": [
+            "chair"
+          ]
+        }
+      }
+    },
+    "bunker": {
+      "wide_center": [
+        540,
+        950
+      ],
+      "actors": {
+        "left": {
+          "x": 280,
+          "y": 1200,
+          "scale": 1
+        },
+        "right": {
+          "x": 700,
+          "y": 1200,
+          "scale": 1
+        },
+        "center": {
+          "x": 540,
+          "y": 1200,
+          "scale": 1
+        }
+      },
+      "objects": {
+        "clue": {
+          "x": 660,
+          "y": 760,
+          "scale": 1,
+          "layer": "back",
+          "types": [
+            "monitor",
+            "board",
+            "window",
+            "clock",
+            "phone"
+          ]
+        },
+        "card": {
+          "x": 360,
+          "y": 990,
+          "scale": 1,
+          "layer": "depth",
+          "types": [
+            "keycard",
+            "canister"
+          ]
+        },
+        "exit": {
+          "x": 960,
+          "y": 1120,
+          "scale": 1,
+          "layer": "depth",
+          "types": [
+            "door"
+          ]
+        },
+        "console": {
+          "x": 600,
+          "y": 1200,
+          "scale": 1,
+          "layer": "depth",
+          "types": [
+            "console"
+          ]
+        },
+        "seat": {
+          "x": 530,
+          "y": 1200,
+          "scale": 1,
+          "layer": "depth",
+          "types": [
+            "chair"
+          ]
+        }
+      }
+    },
+    "forest": {
+      "wide_center": [
+        540,
+        865
+      ],
+      "actors": {
+        "left": {
+          "x": 280,
+          "y": 1115,
+          "scale": 1
+        },
+        "right": {
+          "x": 700,
+          "y": 1115,
+          "scale": 1
+        },
+        "center": {
+          "x": 540,
+          "y": 1115,
+          "scale": 1
+        }
+      },
+      "objects": {
+        "clue": {
+          "x": 660,
+          "y": 675,
+          "scale": 1,
+          "layer": "back",
+          "types": [
+            "monitor",
+            "board",
+            "window",
+            "clock",
+            "phone"
+          ]
+        },
+        "card": {
+          "x": 360,
+          "y": 905,
+          "scale": 1,
+          "layer": "depth",
+          "types": [
+            "keycard",
+            "canister"
+          ]
+        },
+        "exit": {
+          "x": 960,
+          "y": 1035,
+          "scale": 1,
+          "layer": "depth",
+          "types": [
+            "door"
+          ]
+        },
+        "console": {
+          "x": 600,
+          "y": 1115,
+          "scale": 1,
+          "layer": "depth",
+          "types": [
+            "console"
+          ]
+        },
+        "seat": {
+          "x": 530,
+          "y": 1115,
+          "scale": 1,
+          "layer": "depth",
+          "types": [
+            "chair"
+          ]
+        }
+      }
+    },
+    "spaceship": {
+      "wide_center": [
+        540,
+        950
+      ],
+      "actors": {
+        "left": {
+          "x": 280,
+          "y": 1200,
+          "scale": 1
+        },
+        "right": {
+          "x": 700,
+          "y": 1200,
+          "scale": 1
+        },
+        "center": {
+          "x": 540,
+          "y": 1200,
+          "scale": 1
+        }
+      },
+      "objects": {
+        "clue": {
+          "x": 660,
+          "y": 760,
+          "scale": 1,
+          "layer": "back",
+          "types": [
+            "monitor",
+            "board",
+            "window",
+            "clock",
+            "phone"
+          ]
+        },
+        "card": {
+          "x": 360,
+          "y": 990,
+          "scale": 1,
+          "layer": "depth",
+          "types": [
+            "keycard",
+            "canister"
+          ]
+        },
+        "exit": {
+          "x": 960,
+          "y": 1120,
+          "scale": 1,
+          "layer": "depth",
+          "types": [
+            "door"
+          ]
+        },
+        "console": {
+          "x": 600,
+          "y": 1200,
+          "scale": 1,
+          "layer": "depth",
+          "types": [
+            "console"
+          ]
+        },
+        "seat": {
+          "x": 530,
+          "y": 1200,
+          "scale": 1,
+          "layer": "depth",
+          "types": [
+            "chair"
+          ]
+        }
+      }
+    }
+  },
+  "templates": {
+    "establish": {
+      "actors_count": [
+        1,
+        4
+      ],
+      "objects_count": [
+        0,
+        8
+      ],
+      "actors_slots": [
+        "left",
+        "right",
+        "center"
+      ],
+      "objects_slots": [
+        "clue",
+        "card",
+        "exit",
+        "console",
+        "seat"
+      ],
+      "zoom": 0.95,
+      "required_kinds": [
+        "show_actor"
+      ]
+    },
+    "prop_reveal": {
+      "actors_count": [
+        0,
+        4
+      ],
+      "objects_count": [
+        1,
+        8
+      ],
+      "actors_slots": [
+        "left",
+        "right",
+        "center"
+      ],
+      "objects_slots": [
+        "clue",
+        "card",
+        "exit",
+        "console",
+        "seat"
+      ],
+      "zoom": 1.65,
+      "required_kinds": [
+        "show_object"
+      ]
+    },
+    "approach": {
+      "actors_count": [
+        1,
+        4
+      ],
+      "objects_count": [
+        0,
+        8
+      ],
+      "actors_slots": [
+        "left",
+        "right",
+        "center"
+      ],
+      "objects_slots": [
+        "clue",
+        "card",
+        "exit",
+        "console",
+        "seat"
+      ],
+      "zoom": 1.08,
+      "required_kinds": [
+        "depict_event"
+      ]
+    },
+    "exchange": {
+      "actors_count": [
+        2,
+        2
+      ],
+      "objects_count": [
+        1,
+        8
+      ],
+      "actors_slots": [
+        "left",
+        "right",
+        "center"
+      ],
+      "objects_slots": [
+        "clue",
+        "card",
+        "exit",
+        "console",
+        "seat"
+      ],
+      "zoom": 1.15,
+      "required_kinds": [
+        "depict_event",
+        "show_object"
+      ]
+    },
+    "reaction": {
+      "actors_count": [
+        1,
+        1
+      ],
+      "objects_count": [
+        0,
+        8
+      ],
+      "actors_slots": [
+        "left",
+        "right",
+        "center"
+      ],
+      "objects_slots": [
+        "clue",
+        "card",
+        "exit",
+        "console",
+        "seat"
+      ],
+      "zoom": 1.7,
+      "required_kinds": [
+        "show_actor"
+      ]
+    }
+  }
+}

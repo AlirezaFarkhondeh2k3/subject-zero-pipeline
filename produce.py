@@ -1,0 +1,75 @@
+"""Subject Zero local production front door. All media uses the approved guarded renderer."""
+from pathlib import Path
+import argparse,json,sys,subprocess
+ROOT=Path(__file__).resolve().parent
+sys.path.insert(0,str(ROOT/'engine'))
+from v74_contract import load,ContractError
+from v74_media import canonical
+from v76_creative import compile_brief,score,ideas,draft,attach_research
+from v76_production import Episode,GateError,RenderError,immutable
+from v76_retention import history,import_retention,feedback,metadata,final_review,reviewed_status
+
+def show(value):print(json.dumps(value,ensure_ascii=False,indent=2))
+def output(path,value):
+    if path:immutable(path,value);print('SAVED:',path)
+    else:show(value)
+
+def main(argv=None):
+    p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='cmd',required=True)
+    i=sub.add_parser('ideas');i.add_argument('--research',type=Path,required=True);i.add_argument('--out',type=Path)
+    d=sub.add_parser('draft');d.add_argument('--ideas',type=Path,required=True);d.add_argument('--idea',required=True);d.add_argument('--id',required=True);d.add_argument('--out',type=Path);d.add_argument('--repo',type=Path)
+    for name in ('check','approve','run','status','legacy-preview'):
+        s=sub.add_parser(name);s.add_argument('brief',type=Path)
+        if name in ('check','approve'):
+            s.add_argument('--repo',type=Path);s.add_argument('--research',type=Path)
+        if name=='approve':
+            g=s.add_mutually_exclusive_group(required=True);g.add_argument('--story',action='store_true');g.add_argument('--preview',action='store_true');g.add_argument('--final',action='store_true');s.add_argument('--preview-sha256');s.add_argument('--final-sha256');s.add_argument('--approver',default='owner')
+    h=sub.add_parser('history');h.add_argument('--id')
+    r=sub.add_parser('retention');r.add_argument('brief',type=Path);r.add_argument('--csv',type=Path,required=True);r.add_argument('--axis',choices=['seconds','percent'],required=True);r.add_argument('--retention-unit',choices=['ratio','percent'],required=True);r.add_argument('--fixture',action='store_true');r.add_argument('--out',type=Path);r.add_argument('--position-column');r.add_argument('--retention-column');r.add_argument('--cohort');r.add_argument('--start-date');r.add_argument('--end-date');r.add_argument('--views',type=int);r.add_argument('--video-url');r.add_argument('--posted-date')
+    f=sub.add_parser('feedback');f.add_argument('brief',type=Path);f.add_argument('--analysis',type=Path,required=True);f.add_argument('--out',type=Path)
+    a=p.parse_args(argv)
+    try:
+        if a.cmd=='history':show(history(ROOT,a.id));return 0
+        if a.cmd=='ideas':output(a.out,ideas(a.research));return 0
+        if a.cmd=='draft':
+            b=draft(load(a.ideas),a.idea,a.id)
+            if a.repo:show(score(b,{},a.repo))
+            output(a.out,b);return 0
+        b=load(a.brief)
+        if isinstance(b,dict) and type(b.get('schema')) is int and b['schema']==1:
+            import v73_director as v73
+            if a.cmd=='check':
+                story=v73.build(b);show({'legacy_schema':1,'production_sha256':canonical(story),'hook_scores':score(b,{},a.repo).get('hook_scores') if a.repo else None,'note':'Legacy renderer only; re-author explicitly for schema-2 approval.'});return 0
+            if a.cmd=='legacy-preview':
+                # V7.2 is preserved, not launched without the current thermal guard.
+                story=v73.build(b);path=ROOT/'stories'/('legacy_'+canonical(story)+'.json');immutable(path,story)
+                print('Validated legacy scene file:',path);print('Use the historical V7.2 command only if you explicitly intend the legacy path; V7.6 safety/approval does not cover it.');return 0
+            raise GateError('Legacy brief is not eligible for V7.6 approval. Use check or explicitly re-author as schema 2.')
+        if a.cmd=='legacy-preview':raise GateError('Legacy command only accepts V7.3 schema 1')
+        e=Episode(ROOT,b)
+        if a.cmd=='retention':
+            show(import_retention(e,a.csv,a.axis,a.retention_unit,a.fixture,metadata(a.cohort,a.start_date,a.end_date,a.views,a.video_url,a.posted_date),a.out,a.position_column,a.retention_column));return 0
+        if a.cmd=='feedback':show(feedback(e,a.analysis,a.out));return 0
+        research_path=getattr(a,'research',None)
+        if research_path is None and b.get('research_refs') and a.brief.with_name('research.json').is_file():research_path=a.brief.with_name('research.json')
+        if a.cmd=='check':
+            pub=attach_research(b,score(b,e.publishing,a.repo),research_path);show({**e.hashes,'direction':e.direction,'publishing':pub,'note':'Structural/intent validation only; runtime timing and visibility pending.'});return 0
+        if a.cmd=='approve':
+            if a.story:
+                if a.preview_sha256 or a.final_sha256:p.error('Media hashes only apply to media approval')
+                show(e.approve_story(a.repo,a.approver,research_path))
+            elif a.final:
+                if not a.final_sha256 or a.preview_sha256 or a.repo or a.research:p.error('--final requires --final-sha256 only')
+                show(final_review(e,a.final_sha256,a.approver))
+            else:
+                if not a.preview_sha256 or a.final_sha256 or a.repo or a.research:p.error('--preview requires --preview-sha256 and does not accept --repo or --research')
+                show(e.approve_preview(a.preview_sha256,a.approver))
+        elif a.cmd=='run':show(reviewed_status(e,e.run()))
+        else:show(reviewed_status(e))
+        return 0
+    except RenderError as exc:print(exc,file=sys.stderr);return exc.code
+    except (ContractError,GateError,ValueError,KeyError,TypeError,AttributeError) as exc:print('PRODUCTION_STOP:',exc,file=sys.stderr);return 2
+    except (OSError,subprocess.SubprocessError) as exc:print('DEPENDENCY_STOP:',exc,file=sys.stderr);return 3
+    except KeyboardInterrupt:return 130
+    except RuntimeError as exc:print('PRODUCTION_STOP:',exc,file=sys.stderr);return 3 if 'writer is active' in str(exc) else 4
+if __name__=='__main__':sys.exit(main())

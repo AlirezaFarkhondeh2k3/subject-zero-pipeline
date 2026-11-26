@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "observations": [
+    {
+      "id": "engineering_example",
+      "url": "https://example.invalid/engineering-fixture",
+      "observed_at": "2026-11-26T00:00:00Z",
+      "format": "engineering_fixture",
+      "topic": "science fiction horror",
+      "hook_pattern": "impossible anomaly",
+      "notes": "Fictional example, no observation or performance metrics; replace with actual public sources."
+    }
+  ]
+}
