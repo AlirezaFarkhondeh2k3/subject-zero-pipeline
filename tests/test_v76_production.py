@@ -36,8 +36,18 @@ class Creative(unittest.TestCase):
             with self.assertRaisesRegex(ContractError,'HOOK_SCORER_UNAVAILABLE'):c.score(b,pub,ROOT)
         with tempfile.TemporaryDirectory() as d:
             repo=Path(d);scorer=repo/'skills/yt-script/hookscore.py';scorer.parent.mkdir(parents=True);scorer.write_text('# test stub',encoding='utf8')
-            with patch.object(c.subprocess,'check_output',side_effect=['3612e534fe0594ceed9538dae25ab1cd89816de7','',json.dumps([{'score':1}]*5)]):
-                got=c.score(b,pub,repo);self.assertEqual(got['hook_score_status'],'measured');self.assertEqual(got['hook_score_provenance']['scorer_sha256'],digest(scorer))
+            data=scorer.with_name('hooks.json');data.write_text('{}',encoding='utf8')
+            revision='\n'.join([c.SCORER_COMMIT,c.SCORER_TREE])
+            hashes={file.name:digest(file) for file in (scorer,data)}
+            scores=[{'hook':h,'verdict':1} for h in reversed(b['hooks'])]
+            with patch.object(c,'SCORER_FILES',hashes):
+                with patch.object(c.subprocess,'check_output',side_effect=[revision,'',json.dumps(scores)]):
+                    got=c.score(b,pub,repo);self.assertEqual(got['hook_score_status'],'measured');self.assertEqual(got['hook_score_provenance']['scorer_sha256'],digest(scorer))
+                with patch.object(c.subprocess,'check_output',side_effect=[revision,'',json.dumps(scores[:-1]+[scores[0]])]):
+                    with self.assertRaisesRegex(ContractError,'Unexpected score output'):c.score(b,pub,repo)
+                altered=copy.deepcopy(b);altered['hooks'][1]+='\nSeparate hook'
+                with patch.object(c.subprocess,'check_output',side_effect=[revision,'']):
+                    with self.assertRaisesRegex(ContractError,'one line'):c.score(altered,pub,repo)
     def test_ideas_draft_unapproved(self):
         i=c.ideas(ROOT/'stories/templates/v76_research.json');self.assertNotIn('metrics',i['observations'][0]);d=c.draft(i,i['ideas'][0]['id'],'local_draft');self.assertEqual(len(d['hooks']),5);self.assertFalse(d['selected_hook'])
         with self.assertRaises(ContractError):c.compile_brief(d)

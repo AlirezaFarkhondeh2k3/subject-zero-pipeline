@@ -9,7 +9,12 @@ from v74_media import canonical
 from v4_cache import digest
 
 DIRECTION=Path(__file__).with_name('v76_direction.json')
-PINNED_TREES={'a2feb2104981a375ffd4f87ee04f4f5344ac43c6','3612e534fe0594ceed9538dae25ab1cd89816de7'}
+SCORER_COMMIT='a2feb2104981a375ffd4f87ee04f4f5344ac43c6'
+SCORER_TREE='3612e534fe0594ceed9538dae25ab1cd89816de7'
+SCORER_FILES={
+    'hookscore.py':'70e53442f72bf52a1ee5da3dc8d6af8e4618766bbaac40e72e9d0035e9502d93',
+    'hooks.json':'aaca94a00ab265be1ae922bd5ff4c1fce181336f61a70c3c4c24bdf1ff1df204',
+}
 ROOT_FIELDS=('schema','id','title','script','hooks','selected_hook','beats','publishing')
 OPTIONAL=('voice','speed','impact_words','research_refs','idea_id','editorial_notes','unsupported')
 COMMON=('id','text','action_word','hit_word')
@@ -122,14 +127,27 @@ def score(brief,publishing,repo):
     if repo is None:return publishing
     repo=Path(repo).resolve()
     def git(*a):return subprocess.check_output(['git','-C',str(repo),*a],text=True,timeout=15).strip()
-    tree=git('rev-parse','HEAD^{tree}');need(tree in PINNED_TREES,'/hooks','Unreviewed repository tree','HOOK_SCORER_UNAVAILABLE')
+    revision=git('rev-parse','HEAD','HEAD^{tree}').splitlines()
+    need(revision==[SCORER_COMMIT,SCORER_TREE],'/hooks','Unreviewed repository commit or tree','HOOK_SCORER_UNAVAILABLE')
     need(not git('status','--porcelain','--untracked-files=all'),'/hooks','Repository is not clean','HOOK_SCORER_UNAVAILABLE')
-    scorer=repo/'skills/yt-script/hookscore.py';need(scorer.is_file(),'/hooks','Reviewed scorer missing','HOOK_SCORER_UNAVAILABLE')
+    directory=repo/'skills/yt-script'
+    hooks=brief['hooks']
+    need(all(h.splitlines()==[h] for h in hooks),'/hooks','Each scored hook must occupy one line','HOOK_SCORER_UNAVAILABLE')
     with tempfile.TemporaryDirectory() as tmp:
-        p=Path(tmp)/'hooks.txt';p.write_text('\n'.join(brief['hooks'])+'\n',encoding='utf8')
-        raw=subprocess.check_output([sys.executable,'-I','-B','-X','utf8',str(scorer),'--json',str(p)],text=True,encoding='utf8',timeout=15)
-    scores=json.loads(raw);need(isinstance(scores,list) and len(scores)==5,'/hooks','Unexpected score output','HOOK_SCORER_UNAVAILABLE');canonical(scores)
-    return dict(publishing,hook_scores=scores,hook_score_status='measured',hook_score_provenance={'tree':tree,'scorer_sha256':digest(scorer),'interpretation':'Editorial heuristic, not audience evidence'})
+        sandbox=Path(tmp)
+        for name, expected in SCORER_FILES.items():
+            source=directory/name
+            need(source.is_file(),'/hooks',f'Reviewed file missing: {name}','HOOK_SCORER_UNAVAILABLE')
+            verified=sandbox/name;verified.write_bytes(source.read_bytes())
+            need(digest(verified)==expected,'/hooks',f'Reviewed file changed: {name}','HOOK_SCORER_UNAVAILABLE')
+        p=sandbox/'hooks.txt';p.write_text('\n'.join(hooks)+'\n',encoding='utf8')
+        scorer=sandbox/'hookscore.py'
+        raw=subprocess.check_output([sys.executable,'-I','-B','-X','utf8',str(scorer),'--json',str(p)],text=True,encoding='utf8',timeout=15,cwd=sandbox)
+    scores=json.loads(raw)
+    need(isinstance(scores,list) and all(isinstance(row,dict) and isinstance(row.get('hook'),str) for row in scores)
+         and sorted(row['hook'] for row in scores)==sorted(hooks),'/hooks','Unexpected score output','HOOK_SCORER_UNAVAILABLE')
+    canonical(scores)
+    return dict(publishing,hook_scores=scores,hook_score_status='measured',hook_score_provenance={'tree':SCORER_TREE,'scorer_sha256':SCORER_FILES['hookscore.py'],'interpretation':'Editorial heuristic, not audience evidence'})
 
 PREMISES=[('bunker_double','A keycard opens a bunker that already contains your double.','bunker'),('orbital_silence','A spacecraft loses power while an impossible signal arrives.','spaceship'),('forest_signal','A warning monitor in the forest predicts your next movement.','forest')]
 def research(path):
