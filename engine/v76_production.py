@@ -11,6 +11,7 @@ from v75_qc import REQUIRED, POLICY_PATH, safe_path
 from v75_runner import RECIPE, status as render_status
 from v74_picture import source_file
 from v76_creative import compile_brief, score, attach_research
+from v77_story_quality import legacy_approval, passing
 
 ROOT=Path(__file__).resolve().parent.parent
 
@@ -95,7 +96,7 @@ class Episode:
         self.hashes=dict(brief_sha256=canonical(brief),story_sha256=canonical(self.story),direction_sha256=canonical(self.direction))
         self.dir=self.root/'output/episodes'/brief['id']/self.hashes['brief_sha256'];self.approvals=self.dir/'approvals';self.story_path=self.dir/'story.json';self.state=self.dir/'run.json'
     def _state(self,kind,**kw):save(self.state,dict(schema=1,**self.hashes,state=kind,updated_at_utc=utc(),**kw))
-    def approve_story(self,repo=None,approver='owner',research_path=None):
+    def approve_story(self,repo=None,approver='owner',research_path=None,quality_report=None):
         with episode_lock(self.dir):
             old=self.approvals/'story.json'
             if old.exists():
@@ -104,14 +105,25 @@ class Episode:
                 if repo is not None:require(all(existing[k]==v for k,v in score(self.brief,self.publishing,repo).items() if k.startswith('hook_')),'Existing publishing score snapshot differs; create new brief revision')
                 if research_path is not None:require(existing['research_provenance']==attach_research(self.brief,self.publishing,research_path)['research_provenance'],'Research snapshot differs; create new brief revision')
                 return load(old)
+            if quality_report is not None:
+                require(passing(quality_report,self.hashes['brief_sha256']),'Passing story quality report required')
             pub=attach_research(self.brief,score(self.brief,self.publishing,repo),research_path)
             for n,v in [('brief',self.brief),('story',self.story),('direction',self.direction),('publishing',pub)]:immutable(self.dir/(n+'.json'),v)
             a=dict(schema=1,**self.hashes,publishing_sha256=canonical(pub),approved_at_utc=utc(),approver=approver)
+            if quality_report is not None:
+                immutable(self.dir/'story_quality.json',quality_report)
+                a['quality_sha256']=canonical(quality_report)
             immutable(old,a);self._state('story_approved');return a
-    def require_story(self):
+    def require_story(self,quality_required=False):
         p=self.approvals/'story.json';require(p.is_file(),'Story approval required: approve BRIEF --story');a=load(p)
         require(all(a.get(k)==v for k,v in self.hashes.items()),'Story approval no longer matches compiler/brief')
         for n,k in [('brief','brief_sha256'),('story','story_sha256'),('direction','direction_sha256'),('publishing','publishing_sha256')]:require(canonical(load(self.dir/(n+'.json')))==a[k],f'Approved {n} snapshot changed')
+        if 'quality_sha256' in a:
+            report=load(self.dir/'story_quality.json')
+            require(canonical(report)==a['quality_sha256'] and passing(report,self.hashes['brief_sha256']),
+                    'Approved story quality evidence changed')
+        elif quality_required:
+            require(legacy_approval(a),'Story quality evidence required; create and review a new brief revision')
         return a
     def record_candidate(self,profile,ref):
         d=self.dir/profile;d.mkdir(parents=True,exist_ok=True);h=ref['manifest']['sha256'];immutable(d/(h+'.json'),ref);save(d/'current.json',dict(reference=h));return ref
@@ -136,9 +148,9 @@ class Episode:
         code=invoke_renderer(self.root,self.story_path,profile)
         if code:raise RenderError(code)
         return self.record_candidate(profile,current_candidate(self.root,self.story,profile))
-    def run(self):
+    def run(self,quality_required=False):
         with episode_lock(self.dir):
-            self.require_story()
+            self.require_story(quality_required)
             try:
                 # Always re-enter the guarded renderer's preview path: it recomputes live
                 # model/runtime/dependency keys, but valid stages are reused. Only then

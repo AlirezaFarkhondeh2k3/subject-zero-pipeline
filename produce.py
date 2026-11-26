@@ -6,24 +6,43 @@ sys.path.insert(0,str(ROOT/'engine'))
 from v74_contract import load,ContractError
 from v74_media import canonical
 from v76_creative import compile_brief,score,ideas,draft,attach_research
-from v76_production import Episode,GateError,RenderError,immutable
+from v76_production import Episode,GateError,RenderError,episode_lock,immutable
 from v76_retention import history,import_retention,feedback,metadata,final_review,reviewed_status
+from v77_story_quality import evaluate,prior_episodes
 
 def show(value):print(json.dumps(value,ensure_ascii=False,indent=2))
 def output(path,value):
     if path:immutable(path,value);print('SAVED:',path)
     else:show(value)
 
+def story_quality(episode,assessment_path):
+    assessment=load(assessment_path) if assessment_path is not None else None
+    return evaluate(episode.brief,prior_episodes(episode.root,episode.brief),assessment)
+
+def approve_reviewed_story(episode,args,research_path):
+    # Serialize checks against the cross-episode history through approval commit.
+    with episode_lock(episode.dir.parent.parent):
+        if (episode.approvals/'story.json').is_file():
+            episode.require_story(quality_required=True)
+            return episode.approve_story(args.repo,args.approver,research_path)
+        quality=story_quality(episode,args.assessment)
+        if quality['decision']!='PASS':
+            raise GateError(f"Story quality {quality['decision']}: {', '.join(quality['reasons'])}. Review with story-qc.")
+        return episode.approve_story(args.repo,args.approver,research_path,quality_report=quality)
+
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='cmd',required=True)
     i=sub.add_parser('ideas');i.add_argument('--research',type=Path,required=True);i.add_argument('--out',type=Path)
     d=sub.add_parser('draft');d.add_argument('--ideas',type=Path,required=True);d.add_argument('--idea',required=True);d.add_argument('--id',required=True);d.add_argument('--out',type=Path);d.add_argument('--repo',type=Path)
+    q=sub.add_parser('story-qc',help='Evaluate spoken story quality before synthesis')
+    q.add_argument('brief',type=Path);q.add_argument('--assessment',type=Path)
     for name in ('check','approve','run','status','legacy-preview'):
         s=sub.add_parser(name);s.add_argument('brief',type=Path)
         if name in ('check','approve'):
             s.add_argument('--repo',type=Path);s.add_argument('--research',type=Path)
         if name=='approve':
             g=s.add_mutually_exclusive_group(required=True);g.add_argument('--story',action='store_true');g.add_argument('--preview',action='store_true');g.add_argument('--final',action='store_true');s.add_argument('--preview-sha256');s.add_argument('--final-sha256');s.add_argument('--approver',default='owner')
+            s.add_argument('--assessment',type=Path,help='Narration assessment for a new story approval')
     h=sub.add_parser('history');h.add_argument('--id')
     r=sub.add_parser('retention');r.add_argument('brief',type=Path);r.add_argument('--csv',type=Path,required=True);r.add_argument('--axis',choices=['seconds','percent'],required=True);r.add_argument('--retention-unit',choices=['ratio','percent'],required=True);r.add_argument('--fixture',action='store_true');r.add_argument('--out',type=Path);r.add_argument('--position-column');r.add_argument('--retention-column');r.add_argument('--cohort');r.add_argument('--start-date');r.add_argument('--end-date');r.add_argument('--views',type=int);r.add_argument('--video-url');r.add_argument('--posted-date')
     f=sub.add_parser('feedback');f.add_argument('brief',type=Path);f.add_argument('--analysis',type=Path,required=True);f.add_argument('--out',type=Path)
@@ -36,6 +55,13 @@ def main(argv=None):
             if a.repo:show(score(b,{},a.repo))
             output(a.out,b);return 0
         b=load(a.brief)
+        if a.cmd=='story-qc':
+            try:
+                episode=Episode(ROOT,b)
+            except ContractError as exc:
+                show(dict(schema=1,decision='REJECT',reasons=[f'INVALID_BRIEF: {exc}']));return 2
+            quality=story_quality(episode,a.assessment);show(quality)
+            return 0 if quality['decision']=='PASS' else 2
         if isinstance(b,dict) and type(b.get('schema')) is int and b['schema']==1:
             import v73_director as v73
             if a.cmd=='check':
@@ -55,16 +81,17 @@ def main(argv=None):
         if a.cmd=='check':
             pub=attach_research(b,score(b,e.publishing,a.repo),research_path);show({**e.hashes,'direction':e.direction,'publishing':pub,'note':'Structural/intent validation only; runtime timing and visibility pending.'});return 0
         if a.cmd=='approve':
+            if a.assessment and not a.story:p.error('--assessment requires --story')
             if a.story:
                 if a.preview_sha256 or a.final_sha256:p.error('Media hashes only apply to media approval')
-                show(e.approve_story(a.repo,a.approver,research_path))
+                show(approve_reviewed_story(e,a,research_path))
             elif a.final:
                 if not a.final_sha256 or a.preview_sha256 or a.repo or a.research:p.error('--final requires --final-sha256 only')
                 show(final_review(e,a.final_sha256,a.approver))
             else:
                 if not a.preview_sha256 or a.final_sha256 or a.repo or a.research:p.error('--preview requires --preview-sha256 and does not accept --repo or --research')
                 show(e.approve_preview(a.preview_sha256,a.approver))
-        elif a.cmd=='run':show(reviewed_status(e,e.run()))
+        elif a.cmd=='run':show(reviewed_status(e,e.run(quality_required=True)))
         else:show(reviewed_status(e))
         return 0
     except RenderError as exc:print(exc,file=sys.stderr);return exc.code

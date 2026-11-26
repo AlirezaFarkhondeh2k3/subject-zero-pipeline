@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "brief_sha256": "Replace with the brief_sha256 printed by produce.py story-qc",
+  "reviewer": "Reviewer name",
+  "confidence": "uncertain",
+  "scores": {
+    "hook_fidelity": {"score": 0, "evidence": "", "note": "Does the story deliver what the opening promises?"},
+    "character_goal": {"score": 0, "evidence": "", "note": "Who is the character, what do they want, and why?"},
+    "setting_entry": {"score": 0, "evidence": "", "note": "Where and when does this happen, and why did the character enter?"},
+    "trigger_escalation": {"score": 0, "evidence": "", "note": "What changes, and how does the danger follow logically?"},
+    "causal_reveal": {"score": 0, "evidence": "", "note": "What prior clue explains the reveal and its consequence?"},
+    "meaningful_ending": {"score": 0, "evidence": "", "note": "What choice, outcome, or consequence resolves the original goal?"},
+    "scene_continuity": {"score": 0, "evidence": "", "note": "Do narrated events and visible scene requirements agree? Flag contradictions."}
+  },
+  "plot": {"trigger": "short anomaly description", "mechanism": "short causal rule", "payoff": "short consequential outcome"}
+}
