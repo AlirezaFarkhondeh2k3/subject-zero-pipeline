@@ -148,15 +148,19 @@ class Episode:
         code=invoke_renderer(self.root,self.story_path,profile)
         if code:raise RenderError(code)
         return self.record_candidate(profile,current_candidate(self.root,self.story,profile))
-    def run(self,quality_required=False):
+    def run(self,quality_required=False,stage=None):
         with episode_lock(self.dir):
             self.require_story(quality_required)
+            if stage is not None:
+                status=self.status(quality_required=True)
+                require(status['next']==stage and not status.get('evidence_note'),
+                        'Queued production stage or evidence changed; inspect status again')
             try:
                 # Always re-enter the guarded renderer's preview path: it recomputes live
                 # model/runtime/dependency keys, but valid stages are reused. Only then
                 # can the previously reviewed build authorize full-resolution rendering.
                 preview=self._render('preview');approval=self.preview_approval(preview)
-                if not approval:self._state('preview_ready',preview=preview);return self.status()
+                if not approval or stage=='run_preview':self._state('preview_ready',preview=preview);return self.status()
                 final=self._render('final')
                 pm=load(verified(self.root,preview['manifest']));fm=load(verified(self.root,final['manifest']))
                 require(pm['dependencies']==fm['dependencies'] and pm['runtime']==fm['runtime'],'Runtime changed between preview and final; review a fresh preview')
@@ -170,12 +174,19 @@ class Episode:
                 immutable(folder/'release.json',release);self._state('final_ready',preview=preview,final=final,release=file_entry(folder/'release.json',self.root));return self.status()
             except BaseException as e:
                 self._state('interrupted' if isinstance(e,KeyboardInterrupt) or getattr(e,'code',None)==130 else 'failed',error=str(e));raise
-    def status(self):
+    def status(self,quality_required=False):
         out=dict(**self.hashes,episode=str(self.dir),next='approve_story')
         if self.state.is_file():out['run']=load(self.state)
-        try:self.require_story()
+        try:self.require_story(quality_required)
         except (ValueError,OSError,KeyError) as e:out['story_gate']=str(e);return out
         out['next']='run_preview'
+        if quality_required:
+            preview=self.dir/'preview'
+            pointer=preview/'current.json'
+            if not pointer.exists() and not pointer.is_symlink():
+                previous=out.get('run',{}).get('state')
+                if previous not in ('preview_ready','preview_approved','final_rendering','final_ready') and not any(preview.glob('*.json')):
+                    return out
         try:
             p=self.candidate('preview');out.update(preview=str(verified(self.root,p['media'])),preview_sha256=p['media']['sha256'],preview_manifest_sha256=p['manifest']['sha256'],preview_qc=p['qc_status'],preview_qc_path=str(verified(self.root,p['qc_md'])));out['next']='approve_preview'
             if self.preview_approval(p):out['next']='run_final'

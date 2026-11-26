@@ -113,6 +113,17 @@ class Gates(unittest.TestCase):
             with self.assertRaises((RuntimeError,p.GateError)):self.e.approve_story()
     def test_status_read_only(self):
         self.assertFalse(self.e.dir.exists());self.e.status();self.assertFalse(self.e.dir.exists())
+    def test_queue_distinguishes_cold_and_corrupt_preview(self):
+        self.e.approve_story()
+        with patch.object(p,'legacy_approval',return_value=True):
+            self.assertNotIn('evidence_note',self.e.status(quality_required=True))
+            ready=self.e.run(quality_required=True,stage='run_preview')
+            self.e.approve_preview(ready['preview_sha256'])
+            with self.assertRaisesRegex(p.GateError,'stage or evidence changed'):
+                self.e.run(quality_required=True,stage='run_preview')
+            (self.e.dir/'preview/current.json').unlink()
+            self.assertIn('evidence_note',self.e.status(quality_required=True))
+        self.assertEqual(self.calls,['preview'])
     def test_windows_dependency_paths(self):
         self.deps={k.replace('/','\\'):v for k,v in self.deps.items()}
         self.approve();self.assertEqual(self.e.run()['next'],'owner_final_review')

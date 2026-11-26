@@ -38,6 +38,10 @@ def main(argv=None):
     q.add_argument('brief',type=Path);q.add_argument('--assessment',type=Path)
     for name in ('check','approve','run','status','legacy-preview'):
         s=sub.add_parser(name);s.add_argument('brief',type=Path)
+        if name=='status':s.add_argument('--for-queue',action='store_true')
+        if name=='run':
+            s.add_argument('--queue-stage',choices=('run_preview','run_final'))
+            s.add_argument('--expected-brief-sha256')
         if name in ('check','approve'):
             s.add_argument('--repo',type=Path);s.add_argument('--research',type=Path)
         if name=='approve':
@@ -91,7 +95,16 @@ def main(argv=None):
             else:
                 if not a.preview_sha256 or a.final_sha256 or a.repo or a.research:p.error('--preview requires --preview-sha256 and does not accept --repo or --research')
                 show(e.approve_preview(a.preview_sha256,a.approver))
-        elif a.cmd=='run':show(reviewed_status(e,e.run(quality_required=True)))
+        elif a.cmd=='run':
+            if a.queue_stage or a.expected_brief_sha256:
+                if not a.queue_stage or e.hashes['brief_sha256']!=a.expected_brief_sha256:
+                    raise GateError('Queued brief revision or stage does not match')
+            show(reviewed_status(e,e.run(quality_required=True,stage=a.queue_stage)))
+        elif a.for_queue:
+            status=reviewed_status(e,e.status(quality_required=True))
+            if status['next']=='approve_story' and (e.approvals/'story.json').exists():
+                status['evidence_note']=status['story_gate']
+            show(status)
         else:show(reviewed_status(e))
         return 0
     except RenderError as exc:print(exc,file=sys.stderr);return exc.code
