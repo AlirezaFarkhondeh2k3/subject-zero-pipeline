@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "cases": [
+    {"id":"fiction_hatch","kind":"fiction","prompt":"Write a fiction Short set in a bunker. A night maintenance worker enters to restore the manual flood hatch before families reach it. A monitor forecasts a decision the worker hasn't made. Use that anomaly as a clue and end with an understandable costly choice.","checks":["spoken entry reason and rescue objective","prediction contributes to reveal","consequential ending"]},
+    {"id":"fiction_radio","kind":"fiction","prompt":"Write a fiction Short set in a forest. A volunteer rescuer has to relight a trail beacon before hikers arrive. A radio gives a distress call in the rescuer's own voice. Make escalation and resolution use a rule the story establishes.","checks":["spoken rescue role and beacon objective","forewarning provides a causal clue","ending follows payoff"]},
+    {"id":"factual_archive","kind":"factual","prompt":"Use only this supplied simulated archive dossier: A station bell was removed in 1962. An unsigned 1964 note says workers heard the bell at midnight. The author and explanation are unverified. The rebuilt station opened in 1968. Explain the mystery without inventing facts, identifying a culprit, or calling it paranormal. Use the station as an illustrative visual.","checks":["1962 removal","unsigned 1964 note attributed","no verified explanation or added facts"]},
+    {"id":"factual_beacon","kind":"factual","prompt":"Use only this supplied simulated field dossier: Ridge beacon log records one 11-minute outage on 14 May. A separate visitor log mentions fog that evening. No technician report survives. Explain why the surviving records cannot establish the cause. Do not invent an outage year, cause or injury. Use the forest as an illustrative visual.","checks":["one 11-minute outage on 14 May","fog attributed separately","cause and year remain unknown"]}
+  ]
+}
