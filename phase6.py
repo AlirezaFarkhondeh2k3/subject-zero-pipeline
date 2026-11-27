@@ -13,12 +13,14 @@ sys.path.insert(0,str(ROOT/'engine'))
 from phase6_capacity import evaluate, history
 from phase6_delivery import plan, verified_package
 from phase6_schedule import CHANNEL_ID, ReleaseLedger, need
+from apollo12_delivery import RECEIPT_SHA, observe_private, studio_bindings
 from v4_cache import digest
 from v74_contract import load
 from v74_media import canonical
 from v75_qc import safe_path
 from v76_production import verified
-from youtube_oauth import user_data_dir
+from youtube_api import APIError, YouTube
+from youtube_oauth import Vault, refresh, user_data_dir
 from youtube_skills import context
 from yt_local_package import package
 from yt_skill_router import Checkout, route
@@ -96,6 +98,8 @@ def main(argv=None):
     cmds.add_parser('status')
     cmds.add_parser('pause')
     cmds.add_parser('link-private-trial')
+    reconcile = cmds.add_parser('reconcile-apollo12', help='Bind the exact Studio deliveries and optionally read them via API')
+    reconcile.add_argument('--read-api', action='store_true', help='Refresh the existing credential and read both videos')
     add = cmds.add_parser('prepare-release')
     add.add_argument('brief',type=Path); add.add_argument('--manifest',type=Path)
     add.add_argument('--thumbnail',action='store_true'); add.add_argument('--thumbnail-at',type=float)
@@ -120,6 +124,18 @@ def main(argv=None):
                 result = prepare(ledger,args.brief,args.manifest,args.thumbnail,args.thumbnail_at)
             elif args.action=='verify-package':
                 result = verify_release(ledger,args.brief,args.manifest)
+            elif args.action=='reconcile-apollo12':
+                bindings = studio_bindings(ROOT)
+                ledger.bind_private_receipt(bindings, RECEIPT_SHA)
+                if args.read_api:
+                    location = user_data_dir().resolve()
+                    need(not location.is_relative_to(ROOT), 'Keep OAuth storage outside the repository')
+                    api = YouTube(refresh(Vault(location/'oauth.dpapi').load()))
+                    observations = observe_private(api, bindings, datetime.now(timezone.utc))
+                    ledger.bind_private_receipt(bindings, RECEIPT_SHA, observations)
+                    result = dict(state='private_api_verified', observations=observations)
+                else:
+                    result = dict(state='studio_receipt_bound', video_ids=[row['video_id'] for row in bindings])
             elif args.action=='draft-batch':
                 result = ledger.store_draft(load(args.input),now)
             elif args.action=='capacity':
@@ -146,6 +162,9 @@ def main(argv=None):
                 result = ledger.status()
             print(json.dumps(dict(public_publishing_enabled=False,result=result),ensure_ascii=False,indent=2))
         return 0
+    except APIError as error:
+        print('PHASE6_STOP:', error.code, file=sys.stderr)
+        return 2
     except (OSError,ValueError,RuntimeError,sqlite3.Error,KeyError,TypeError) as error:
         print('PHASE6_STOP:',error,file=sys.stderr)
         return 2

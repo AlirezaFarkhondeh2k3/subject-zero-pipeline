@@ -43,7 +43,14 @@ CREATE TABLE delivery (
     report_sha256 TEXT NOT NULL REFERENCES inventory(report_sha256), action TEXT NOT NULL,
     state TEXT NOT NULL, evidence TEXT, PRIMARY KEY(report_sha256,action)
 );
-PRAGMA user_version=1;
+'''
+PRIVATE_BINDINGS = '''
+CREATE TABLE IF NOT EXISTS private_bindings (
+    media_sha256 TEXT PRIMARY KEY, video_id TEXT NOT NULL UNIQUE,
+    approval_sha256 TEXT NOT NULL UNIQUE, receipt_sha256 TEXT NOT NULL,
+    observation TEXT
+);
+PRAGMA user_version=2;
 COMMIT;
 '''
 
@@ -80,9 +87,11 @@ class ReleaseLedger:
         version = db.execute('PRAGMA user_version').fetchone()[0]
         if version == 0:
             need(not db.execute('SELECT 1 FROM sqlite_schema').fetchone(), 'Unknown local scheduling database')
-            db.executescript(SCHEMA)
+            db.executescript(SCHEMA + PRIVATE_BINDINGS)
+        elif version == 1:
+            db.executescript('BEGIN IMMEDIATE;' + PRIVATE_BINDINGS)
         else:
-            need(version == 1, 'Unsupported scheduling database version')
+            need(version == 2, 'Unsupported scheduling database version')
 
     @contextmanager
     def transaction(self):
@@ -126,12 +135,40 @@ class ReleaseLedger:
              verified['offset'] == verified['size'] and not verified.get('reconcile'),
              'Use a verified, completed private upload for SUBJECT ZERO')
         with self.transaction():
+            need(not self.db.execute('SELECT 1 FROM private_bindings WHERE media_sha256=? OR video_id=?',
+                                     (verified['media_sha256'],verified['video_id'])).fetchone(),
+                 'The private upload already has a separate delivery binding')
             changed = self.db.execute('''UPDATE inventory SET video_id=? WHERE report_sha256=? AND media_sha256=?
                  AND (video_id IS NULL OR video_id=?)''', (verified['video_id'], verified['report_sha256'],
                    verified['media_sha256'], verified['video_id'])).rowcount
             need(changed == 1, 'The private ID already belongs to another release or lacks inventory evidence')
             self.db.execute("UPDATE slots SET video_id=? WHERE report_sha256=? AND state='approved' AND video_id IS NULL",
                             (verified['video_id'],verified['report_sha256']))
+
+    def bind_private_receipt(self, bindings, receipt_sha256, observations=None):
+        need(DIGEST.fullmatch(receipt_sha256), 'Use an exact delivery receipt digest')
+        with self.transaction():
+            for binding in bindings:
+                media, video, approval = (binding[k] for k in ('media_sha256', 'video_id', 'approval_sha256'))
+                need(DIGEST.fullmatch(media) and VIDEO_ID.fullmatch(video) and DIGEST.fullmatch(approval),
+                     'Invalid exact private delivery binding')
+                need(not self.db.execute('SELECT 1 FROM inventory WHERE video_id=? OR (media_sha256=? AND video_id IS NOT NULL)',
+                                         (video, media)).fetchone(), 'A different inventory delivery already exists')
+                row = self.db.execute('SELECT * FROM private_bindings WHERE media_sha256=?', (media,)).fetchone()
+                if row:
+                    need((row['video_id'], row['approval_sha256'], row['receipt_sha256']) ==
+                         (video, approval, receipt_sha256), 'Existing private delivery binding conflicts with the receipt')
+                else:
+                    self.db.execute('INSERT INTO private_bindings VALUES (?,?,?,?,NULL)', (media, video, approval, receipt_sha256))
+                if observations is not None:
+                    self.db.execute('UPDATE private_bindings SET observation=? WHERE media_sha256=?',
+                                    (json.dumps(observations[video], sort_keys=True), media))
+
+    def require_undelivered(self, media_sha256):
+        need(not self.db.execute('SELECT 1 FROM private_bindings WHERE media_sha256=?', (media_sha256,)).fetchone()
+             and not self.db.execute('SELECT 1 FROM inventory WHERE media_sha256=? AND video_id IS NOT NULL',
+                                     (media_sha256,)).fetchone(),
+             'This exact media already has a YouTube delivery binding')
 
     def draft(self, draft, now):
         need(isinstance(draft, dict) and set(draft) == {'schema','date','slots'} and type(draft['schema']) is int and
@@ -207,6 +244,8 @@ class ReleaseLedger:
         on_time = sum(aware(row['at_utc']) <= aware(row['published_at']) <= aware(row['at_utc'])+ON_TIME
                       for row in published)
         return dict(channel_id=CHANNEL_ID, paused=self.paused(), current_daily_limit=PILOT_LIMIT, target_daily=DAILY_TARGET,
+                    reconciled_private_uploads=[dict(row) for row in self.db.execute(
+                        'SELECT video_id,media_sha256,observation IS NOT NULL AS api_observed FROM private_bindings ORDER BY video_id')],
                     approved_local_inventory=inventory, publish_ready_inventory=ready, inventory_target=INVENTORY_TARGET,
                     local_inventory_to_target=max(0,INVENTORY_TARGET-inventory),
                     to_target=max(0,INVENTORY_TARGET-ready),
