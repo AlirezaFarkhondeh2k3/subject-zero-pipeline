@@ -11,6 +11,25 @@ import documentary_gemini_opening as opening
 
 
 class GeminiOpeningTests(unittest.TestCase):
+    def test_cinematic_cut_proves_contacts_and_keeps_faces_clear_of_the_windows(self):
+        node = opening.node_path(opening.ROOT)
+        with redirect_stdout(StringIO()):
+            _, clock, _, report = opening.inputs(node, cinematic=True)
+        self.assertEqual([shot['id'] for shot in clock['shots']], ['correct', 'separate', 'regain'])
+        self.assertEqual(report['cut_frames'], [68, 123])
+        trace = opening.compile_pose(clock, node)
+        for shot, expected_window in ((trace['shots'][0], (1250, 1778)), (trace['shots'][2], (128, 656))):
+            for frame in shot['frames']:
+                actor, = frame['actors']
+                camera = frame['camera']
+                center_x = 960 + (actor['x'] - camera['x']) * camera['z']
+                half_width = 110 * camera['z'] * actor['scale']
+                self.assertTrue(center_x + half_width < expected_window[0]
+                                or center_x - half_width > expected_window[1])
+            contact, = shot['contacts']
+            self.assertEqual(contact['frame'], report['contacts'][shot['id']])
+            self.assertEqual(contact['error'], 0)
+
     def test_compiled_opening_binds_both_shots_and_captions(self):
         with redirect_stdout(StringIO()):
             story, clock, captions, report = opening.inputs(opening.node_path(opening.ROOT))
@@ -25,7 +44,7 @@ class GeminiOpeningTests(unittest.TestCase):
     def test_opening_draws_the_cabin_then_accelerating_exterior_motion(self):
         script = """
 import assert from 'node:assert/strict';
-import {installTreatment, motionAt} from './engine/documentary_gemini_opening.mjs';
+import {correctionRoll, installTreatment, motionAt} from './engine/documentary_gemini_opening.mjs';
 const labels = [];
 const rotations = [];
 const blank = () => {};
@@ -53,6 +72,9 @@ assert.ok(!labels.includes('Agena drifts'));
 assert.ok(rotations.at(-1) > 0);
 assert.ok(motionAt(7).distance > motionAt(4).distance);
 assert.ok(motionAt(7).roll - motionAt(6).roll > motionAt(4).roll - motionAt(3).roll);
+assert.ok(correctionRoll(20, 21, 44) > 0);
+assert.equal(correctionRoll(34, 21, 44), 0);
+assert.ok(correctionRoll(58, 21, 44) > 0);
 """
         subprocess.run([opening.node_path(opening.ROOT), '--input-type=module', '--eval', script],
                        cwd=opening.ROOT, check=True)

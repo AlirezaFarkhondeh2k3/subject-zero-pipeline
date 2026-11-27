@@ -61,6 +61,59 @@ export function motionAt(time) {
     return {distance: 275 + 67 * time, roll: Math.min(1.22, .016 * time ** 2)};
 }
 
+const smooth = value => {
+    const p = Math.max(0, Math.min(1, value));
+    return p * p * (3 - 2 * p);
+};
+
+export function correctionRoll(frame, contact, restart) {
+    const correction = smooth((frame - contact) / 10);
+    const returning = smooth((frame - restart) / 22);
+    return .33 * (1 - correction) + .24 * returning;
+}
+
+function sideWindow(ctx, x, angle) {
+    ctx.fillStyle = '#283d4b';
+    ctx.fillRect(x, 178, 528, 392);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x + 16, 194, 496, 360);
+    ctx.clip();
+    ctx.fillStyle = '#0c1523';
+    ctx.fillRect(x + 16, 194, 496, 360);
+    horizon(ctx, x + 264, 386, -angle);
+    ctx.restore();
+}
+
+function cinematicPicture(ctx, canvas, data, shot, frame, drawScene) {
+    const local = frame - shot.start_frame;
+    const progress = local / (shot.end_frame - shot.start_frame - 1);
+    if (shot.id === 'separate') {
+        ctx.fillStyle = '#0b1421';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        horizon(ctx, 960, 710, -.15);
+        ctx.save();
+        ctx.translate(390, 333);
+        ctx.scale(1.32, 1.32);
+        gemini(ctx, 192, 123, .2 + .48 * progress ** 2);
+        agena(ctx, 477 + 356 * progress, 123 - 53 * progress, 1 - .19 * progress);
+        ctx.restore();
+    } else {
+        drawScene(frame / data.fps);
+        const edge = ctx.createRadialGradient(960, 507, 290, 960, 507, 1120);
+        edge.addColorStop(0, '#07132108');
+        edge.addColorStop(1, '#071321dc');
+        ctx.fillStyle = edge;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        const contact = data.openingContactFrames[shot.id];
+        const angle = shot.id === 'correct'
+            ? correctionRoll(frame, contact, Math.max(contact + 16, Math.ceil(shot.legacy_cues.hit.original_seconds * data.fps)))
+            : .24 + .87 * progress ** 2;
+        sideWindow(ctx, shot.id === 'correct' ? 1250 : 128, angle);
+    }
+    label(ctx, 'GEMINI VIII  /  STYLIZED REENACTMENT', 104, 82, 26, '#f3e1b9');
+}
+
 export function installTreatment(canvas, data) {
     const ctx = canvas.getContext('2d');
     const drawScene = window.render;
@@ -70,7 +123,10 @@ export function installTreatment(canvas, data) {
         const seconds = frame / data.fps;
         const {distance, roll} = motionAt(seconds);
         ctx.save();
-        if (frame < cut) {
+        if (data.openingContactFrames) {
+            const shot = data.shots.find(item => frame >= item.start_frame && frame < item.end_frame);
+            cinematicPicture(ctx, canvas, data, shot, frame, drawScene);
+        } else if (frame < cut) {
             drawScene(seconds);
             ctx.fillStyle = '#334b58';
             ctx.fillRect(508, 103, 904, 344);
