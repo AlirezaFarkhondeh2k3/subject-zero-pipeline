@@ -25,6 +25,7 @@ from v76_production import captions_srt, verified
 
 
 TREATMENT = Path(__file__).with_suffix('.mjs')
+CAPTION_STYLE = TREATMENT.with_name('landscape_captions.mjs')
 PARENT_SHA = 'redacted_historical_evidence'
 SHOTS = ('noise', *sample.SHOTS, 'return')
 EMPHASIS = {'aaron': 'auxiliary', 'bean': 'switch'}
@@ -138,7 +139,7 @@ def render():
         raise ValueError('Source mix must be 48 kHz stereo')
     run = Run(ROOT, doc, 'documentary-caption-proof')
     runtime = runtime_identity(bench, node, ROOT, 'preview')
-    code = signatures((Path(__file__).name, TREATMENT.name, TREATMENTS.name, sample.TREATMENT.name,
+    code = signatures((Path(__file__).name, TREATMENT.name, CAPTION_STYLE.name, TREATMENTS.name, sample.TREATMENT.name,
                        'landscape_comparison.py'))
     common = dict(data=canonical(data), story=canonical(story), code=code, picture_code=picture_code_identity(),
                   art={name: digest(source / name) for name in ('toon.js', 'chars.js')}, runtime=runtime, size=SIZE)
@@ -149,7 +150,7 @@ def render():
 
         def build(path):
             film = prepare_landscape_film(source, path / 'film', data, story, treatments=TREATMENT)
-            for treatment in (TREATMENTS, sample.TREATMENT):
+            for treatment in (TREATMENTS, sample.TREATMENT, CAPTION_STYLE):
                 shutil.copyfile(treatment, film / treatment.name)
             wrap_chunk(film, start, end)
             render_chunk_command([node, bench / 'core/render/video.mjs', film, '--size', SIZE, '--fps', str(FPS),

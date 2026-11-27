@@ -1,0 +1,58 @@
+"""Verify the synthetic opening and its drawing routes without a render."""
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
+import subprocess
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'engine'))
+import documentary_gemini_opening as opening
+
+
+class GeminiOpeningTests(unittest.TestCase):
+    def test_compiled_opening_binds_both_shots_and_captions(self):
+        with redirect_stdout(StringIO()):
+            story, clock, captions, report = opening.inputs(opening.node_path(opening.ROOT))
+        self.assertEqual((report['clock'], report['audio']), ('synthetic', 'silent'))
+        self.assertEqual([shot['id'] for shot in clock['shots']], ['cabin', 'exterior'])
+        self.assertEqual(report['cut_frame'], clock['shots'][0]['end_frame'])
+        self.assertEqual(report['frames'], clock['shots'][1]['end_frame'])
+        self.assertEqual(report['caption_count'], len(clock['openingCues']))
+        self.assertEqual(' '.join(line for line in captions.splitlines() if line and line[0].isalpha()),
+                         ' '.join(shot['text'] for shot in story['scenes']))
+
+    def test_opening_draws_the_cabin_then_accelerating_exterior_motion(self):
+        script = """
+import assert from 'node:assert/strict';
+import {installTreatment, motionAt} from './engine/documentary_gemini_opening.mjs';
+const labels = [];
+const rotations = [];
+const blank = () => {};
+const ctx = Object.assign(Object.fromEntries(['save', 'restore', 'fillRect', 'beginPath', 'closePath',
+    'moveTo', 'lineTo', 'fill', 'stroke', 'clip', 'rect', 'translate', 'scale'].map(key => [key, blank])), {
+    createLinearGradient: () => ({addColorStop: blank}),
+    fillText: text => labels.push(text), measureText: text => ({width: text.length * 27}),
+    rotate: angle => rotations.push(angle),
+});
+let cabinPictures = 0;
+globalThis.window = {render() { cabinPictures++; }};
+installTreatment({width: 1920, height: 1080, getContext: () => ctx}, {
+    fps: 24, duration_frames: 171, shots: [{start_frame: 0}, {start_frame: 60}],
+    openingCues: [{start_frame: 4, end_frame: 52, words: [{text: 'Agena drifts'}]}],
+});
+window.render(48 / 24);
+assert.equal(cabinPictures, 1);
+assert.ok(rotations[0] < 0);
+assert.ok(labels.includes('Agena drifts'));
+labels.length = 0;
+window.render(60 / 24);
+assert.equal(cabinPictures, 1);
+assert.ok(labels.includes('AGENA') && labels.includes('GEMINI'));
+assert.ok(!labels.includes('Agena drifts'));
+assert.ok(rotations.at(-1) > 0);
+assert.ok(motionAt(7).distance > motionAt(4).distance);
+assert.ok(motionAt(7).roll - motionAt(6).roll > motionAt(4).roll - motionAt(3).roll);
+"""
+        subprocess.run([opening.node_path(opening.ROOT), '--input-type=module', '--eval', script],
+                       cwd=opening.ROOT, check=True)
