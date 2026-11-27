@@ -1,4 +1,4 @@
-"""Subject Zero daily review, inventory and capacity evidence. Public writes are disabled."""
+"""Subject Zero release review, authorized private delivery and capacity evidence."""
 import argparse
 from contextlib import closing
 from datetime import datetime, timezone
@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0,str(ROOT/'engine'))
 from phase6_capacity import evaluate, history
 from phase6_delivery import plan, verified_package
+from phase6_private import advance_private, approved_media
 from phase6_schedule import CHANNEL_ID, ReleaseLedger, need
 from apollo12_delivery import RECEIPT_SHA, observe_private, studio_bindings
 from v4_cache import digest
@@ -100,6 +101,14 @@ def main(argv=None):
     cmds.add_parser('link-private-trial')
     reconcile = cmds.add_parser('reconcile-apollo12', help='Bind the exact Studio deliveries and optionally read them via API')
     reconcile.add_argument('--read-api', action='store_true', help='Refresh the existing credential and read both videos')
+    private = cmds.add_parser('private-upload', help='Advance one separately authorized private upload')
+    private.add_argument('--approval', type=Path, required=True)
+    private.add_argument('--short-brief', type=Path, help='Required for a Short approval')
+    private.add_argument('--authorize-approval-sha256', required=True,
+                         help='Exact owner-authorized Short report digest or documentary intake digest')
+    private.add_argument('--retry-held', action='store_true')
+    private.add_argument('--reverify-video-id', help='Only read back the exact ID already saved in this upload journal')
+    private.add_argument('--studio-evidence', type=Path, help='Fresh exact-ID disclosure evidence for reverification')
     add = cmds.add_parser('prepare-release')
     add.add_argument('brief',type=Path); add.add_argument('--manifest',type=Path)
     add.add_argument('--thumbnail',action='store_true'); add.add_argument('--thumbnail-at',type=float)
@@ -136,6 +145,16 @@ def main(argv=None):
                     result = dict(state='private_api_verified', observations=observations)
                 else:
                     result = dict(state='studio_receipt_bound', video_ids=[row['video_id'] for row in bindings])
+            elif args.action=='private-upload':
+                need(not args.studio_evidence or args.reverify_video_id, 'Studio evidence is only used for readback')
+                if ledger.db.execute('SELECT count(*) FROM private_bindings WHERE receipt_sha256=?',
+                                     (RECEIPT_SHA,)).fetchone()[0] != 2:
+                    ledger.bind_private_receipt(studio_bindings(ROOT), RECEIPT_SHA)
+                approval = approved_media(ROOT, args.approval, args.authorize_approval_sha256, args.short_brief)
+                evidence = load(args.studio_evidence) if args.studio_evidence else None
+                result = advance_private(ROOT, ledger, user_data_dir().resolve(), approval,
+                                         retry_held=args.retry_held, reverify=args.reverify_video_id,
+                                         studio_evidence=evidence)
             elif args.action=='draft-batch':
                 result = ledger.store_draft(load(args.input),now)
             elif args.action=='capacity':
@@ -161,6 +180,8 @@ def main(argv=None):
                     ledger.link_private(private_trial_state())
                 result = ledger.status()
             print(json.dumps(dict(public_publishing_enabled=False,result=result),ensure_ascii=False,indent=2))
+            if args.action=='private-upload' and result['state'] not in ('uploading', 'processing', 'verified'):
+                return 2
         return 0
     except APIError as error:
         print('PHASE6_STOP:', error.code, file=sys.stderr)
