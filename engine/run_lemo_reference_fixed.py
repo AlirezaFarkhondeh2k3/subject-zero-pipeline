@@ -18,8 +18,11 @@ def run(args, cwd, capture=False):
     p = subprocess.run(args, cwd=cwd, check=True, capture_output=capture, timeout=1800)
     return p.stdout if capture else None
 
-def measure(path):
-    p = subprocess.run(['ffmpeg','-nostdin','-hide_banner','-nostats','-i',str(path),'-vn','-af','loudnorm=I=-14:TP=-1.2:LRA=11:print_format=json','-f','null','-'],capture_output=True,check=True,timeout=180)
+def loudness_filter(true_peak):
+    return f'loudnorm=I=-14:TP={true_peak}:LRA=11'
+
+def measure(path, true_peak=-1.2):
+    p = subprocess.run(['ffmpeg','-nostdin','-hide_banner','-nostats','-i',str(path),'-vn','-af',loudness_filter(true_peak)+':print_format=json','-f','null','-'],capture_output=True,check=True,timeout=180)
     return json.loads(re.findall(rb'\{[^{}]*"input_i"[^{}]*\}',p.stderr)[-1])
 
 def voices(demo, src):

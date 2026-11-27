@@ -8,7 +8,7 @@ from v74_contract import load, check
 from v74_media import canonical, file_entry
 from v4_cache import digest, save, exclusive
 from v75_qc import REQUIRED, POLICY_PATH, safe_path
-from v75_runner import RECIPE, status as render_status
+from v75_runner import RECIPE, shorts_duration_ok, status as render_status
 from v74_picture import source_file
 from v76_creative import compile_brief, score, attach_research
 from v77_story_quality import legacy_approval, passing
@@ -57,7 +57,7 @@ def verify_candidate(root,entry,story,profile):
     require(set(REQUIRED)|{'picture'}<=set(m['artifacts']),'Candidate missing required artifacts')
     paths={k:verified(root,e) for k,e in m['artifacts'].items()}
     require(canonical(load(paths['story.json']))==canonical(story),'Candidate story bytes differ')
-    t=load(paths['timeline.json']);require(t['duration_frames']==m['duration_frames'] and 30<=m['duration_frames']/24<=60,'Episode must be 30–60 seconds with consistent frame count')
+    t=load(paths['timeline.json']);require(t['duration_frames']==m['duration_frames'] and shorts_duration_ok(m['duration_frames']),'Episode must be 30–60 seconds with consistent frame count')
     # V7.5 records native OS separators; compare normalized relative names on
     # both sides, without changing the signed/hashed manifest bytes.
     dependencies={}

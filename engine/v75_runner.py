@@ -7,11 +7,17 @@ from fractions import Fraction
 from pathlib import Path
 from importlib import metadata
 from v4_cache import digest, read, save, Asset
+from v74_contract import check
 from v74_media import canonical, command, file_entry, preflight
 from v74_picture import compile_pose, prepare_film, source_file
+from v75_mux import LoudnessError, encode_mux
 from v75_safety import require_owned_worker
 
 RECIPE='v75b_1'
+# Keep the existing picture key while the chunk generation code is unchanged.
+# Bump this value when the runner's picture generation or wrapping changes.
+PICTURE_RECIPE='a4f7312f61da12719fff99dd88a597a145ce8629e460c453a31508b5030239e0'
+MUX_SOURCES=('v75_mux.py','run_lemo_reference_fixed.py','v74_media.py','v75_qc_policy.json')
 STAGES=('voice','timeline','mix','picture','join','mux','qc')
 STEMS=('narration.wav','score.wav','foley.wav','ambience.wav','mix.wav','sfx_events.json','metrics.json')
 HEX=set('0123456789abcdef')
@@ -19,6 +25,12 @@ def hexid(s,n):return isinstance(s,str) and len(s)==n and set(s)<=HEX
 
 def signatures(names):return {n:digest(source_file(n)) for n in names}
 def hashes(folder,names):return {n:digest(folder/n) for n in names}
+def shorts_duration_ok(frames):return 30*24<=frames<=60*24
+
+
+def picture_code_identity():
+    code=signatures(('v74_picture.py','v74_pose.mjs','v74_scene_engine.js','v72_scene_engine.js','test_zero_scifi_scene.py','upgrade_lemo_pilot.py','render_snow_globe_v61.py','v74_catalog.json'))
+    return {**code,'v75_runner.py':PICTURE_RECIPE}
 
 def inspect_asset(a, manifest=None):
     try:
@@ -203,10 +215,10 @@ def join_pictures(paths,counts,out,size):
 def worker(story,root,profile,force=()):
     require_owned_worker()
     import numpy as np
-    from render_v72 import speech,loudnorm,measure
+    from render_v72 import speech
     from render_v74 import compile_timeline
     from v74_audio import mix_audio
-    from v75_qc import audit_manifest
+    from v75_qc import POLICY_PATH, audit_manifest
     root=Path(root);source,bench,node=preflight(root,profile);run=Run(root,story,profile,force)
     try:
         rt=runtime_identity(bench,node,root,profile);vi=voice_identity(story)
@@ -221,6 +233,9 @@ def worker(story,root,profile,force=()):
         tn=('timeline.json','cues.json','trace.json','stats.json','padded.npy')
         timing=run.get('timeline','timeline',dict(story=story,raw=hashes(raw,('voice.npy','rows.json')),code=signatures(('render_v74.py','v74_contract.py','v74_catalog.json','v74_pose.mjs','v74_picture.py','render_v72.py','render_snow_globe_v62.py')),node=command([node,'--version'],root,capture=True)),tn,timing_build)
         data,cues,trace,stats=(read(timing/(n+'.json')) for n in ('timeline','cues','trace','stats'));n=data['duration_frames'];size='540x960' if profile=='preview' else '1080x1920'
+        if profile!='audio':
+            check(shorts_duration_ok(n),'EPISODE_DURATION','/duration_frames',
+                  f'Episode must be 30–60 seconds ({n/24:.2f} seconds, {n} frames)')
         audio_src={str(p.relative_to(root)):digest(p) for p in (source/'music/score.py',source.parents[2]/'core/audio/sfx.py')}
         def mix_build(p):
             _,metrics=mix_audio(source,p,data,np.load(timing/'padded.npy',allow_pickle=False),trace);save(p/'metrics.json',metrics)
@@ -232,7 +247,7 @@ def worker(story,root,profile,force=()):
         mix=run.get('mix','mix',dict(timing=hashes(timing,('timeline.json','trace.json','padded.npy')),code=signatures(('v74_audio.py','render_v72.py')),source=audio_src,packages={k:version(k) for k in ('numpy','scipy','soundfile')}),STEMS,mix_build,mix_verify)
         stats.update(read(mix/'metrics.json'));picture=None;chunks=[]
         if profile!='audio':
-            visual=dict(code=signatures(('v74_picture.py','v74_pose.mjs','v74_scene_engine.js','v72_scene_engine.js','test_zero_scifi_scene.py','upgrade_lemo_pilot.py','render_snow_globe_v61.py','v74_catalog.json','v75_runner.py')),runtime=rt,art={k:digest(source/k) for k in ('toon.js','chars.js')})
+            visual=dict(code=picture_code_identity(),runtime=rt,art={k:digest(source/k) for k in ('toon.js','chars.js')})
             counts=[]
             for i,s in enumerate(data['shots']):
                 a,b=s['start_frame'],s['end_frame'];count=b-a;counts.append(count)
@@ -242,15 +257,18 @@ def worker(story,root,profile,force=()):
                 p=run.get('picture','picture:'+s['id'],chunk_inputs(data,cues,story,trace,i,visual,profile),('picture.mp4',),build,lambda p,count=count:verify_picture(p/'picture.mp4',count,size),retry=safe_retry);chunks.append(p/'picture.mp4')
             joined=run.get('join','join',dict(chunks=[digest(p) for p in chunks],counts=counts,size=size,ffmpeg=rt['ffmpeg']),('picture.mp4',),lambda p:join_pictures(chunks,counts,p/'picture.mp4',size));picture=joined/'picture.mp4'
         name='audio.m4a' if profile=='audio' else profile+'.mp4'
-        def mux_build(p):
-            ln=loudnorm(mix/'mix.wav');cmd=['ffmpeg','-nostdin','-v','error','-y']
-            if picture:cmd+=['-i',picture,'-i',mix/'mix.wav','-map','0:v:0','-map','1:a:0','-c:v','copy']
-            else:cmd+=['-i',mix/'mix.wav']
-            command(cmd+['-af',ln,'-c:a','aac','-b:a','320k','-ar','48000','-movflags','+faststart',p/name],p)
-            save(p/'loudness.json',measure(p/name))
-        mux=run.get('mux','mux',dict(picture=digest(picture) if picture else None,mix=digest(mix/'mix.wav'),profile=profile,ffmpeg=rt['ffmpeg'],code=signatures(('render_v72.py','run_lemo_reference_fixed.py'))),(name,'loudness.json'),mux_build)
+        mux_code=signatures(MUX_SOURCES)
+        policy=read(POLICY_PATH)
+        mux_inputs=dict(picture=digest(picture) if picture else None,mix=digest(mix/'mix.wav'),profile=profile,ffmpeg=rt['ffmpeg'],code=mux_code)
+        try:
+            mux=run.get('mux','mux',mux_inputs,(name,'loudness.json','normalization.json'),
+                        lambda p:encode_mux(p,name,picture,mix/'mix.wav',policy))
+        except LoudnessError as e:
+            print(f'QC: FAIL | {e}',file=sys.stderr,flush=True)
+            run.j['state']='failed';run.flush();return 5
         stats.update(decoded_loudness=read(mux/'loudness.json'),profile=profile,visual_review='pending')
-        dependencies={str(source_file(k).relative_to(root)):v for k,v in signatures(('v74_catalog.json','v74_pose.mjs','v74_scene_engine.js','v74_picture.py','v74_audio.py','v74_media.py','v75_runner.py','render_v74.py','v74_contract.py','render_v72.py','v75_safety.py','test_zero_scifi_scene.py','render_snow_globe_v62.py','v4_captions.py','upgrade_lemo_pilot.py','v75_qc.py','v75_qc_policy.json')).items()};dependencies.update(audio_src)
+        sources=signatures(('v74_catalog.json','v74_pose.mjs','v74_scene_engine.js','v74_picture.py','v74_audio.py','v75_runner.py','render_v74.py','v74_contract.py','render_v72.py','v75_safety.py','test_zero_scifi_scene.py','render_snow_globe_v62.py','v4_captions.py','upgrade_lemo_pilot.py','v75_qc.py'))
+        dependencies={str(source_file(k).relative_to(root)):v for k,v in {**sources,**mux_code}.items()};dependencies.update(audio_src)
         if picture:dependencies.update({str((source/k).relative_to(root)):digest(source/k) for k in ('toon.js','chars.js')});dependencies.update({str((bench/'core/render'/k).relative_to(root)):v for k,v in rt['render'].items()})
         # Reuse the existing verified candidate only if the exact input bytes, policy,
         # current dependencies and QC record still match. Never trust a stale pointer.
@@ -264,6 +282,7 @@ def worker(story,root,profile,force=()):
                 from v75_qc import safe_path
                 pointer=read(latest);mp=safe_path(root,pointer['manifest']['path']);qp=safe_path(root,pointer['qc']['path']);m=read(mp);q=read(qp)
                 good=(digest(mp)==pointer['manifest']['sha256'] and digest(qp)==pointer['qc']['sha256'] and q['build_sha256']==digest(mp) and q['overall'] in ('pass','warn') and q['policy_sha256']==digest(source_file('v75_qc_policy.json')) and q['qc_source_sha256']==digest(source_file('v75_qc.py')) and m['recipe']==RECIPE and m['production_sha256']==run.production and m['profile']==profile and m['dependencies']==dependencies and m['runtime']==rt and m['duration_frames']==n)
+                good=good and m['stages']['mux']['manifest']==run.j['stages']['mux']['manifest']
                 good=good and all(digest(safe_path(root,e['path']))==e['sha256'] for e in m['artifacts'].values()) and all(digest(p)==m['artifacts'][k]['sha256'] for k,p in paths.items()) and canonical(read(safe_path(root,m['artifacts']['story.json']['path'])))==run.production
                 if good:
                     run.j['stages']['qc']=dict(stage='qc',key=digest(mp),inputs={},names=[],status='reused');run.finish(mp,qp)
