@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "shorts_min_seconds": 35,
+  "shorts_max_seconds": 60,
+  "legacy_min_seconds": 30,
+  "legacy_brief_sha256": [
+    "a066c6dca887b0b0ae2ddbce4c33723bb3fde50f6f03870fde54521ba4b0052c",
+    "571b10f95945d3653682798eca7c11f16ab7a6bcd48434915d8e61f01209adfe"
+  ],
+  "av_tolerance_seconds": 0.065,
+  "lufs_min": -15.0,
+  "lufs_max": -13.0,
+  "true_peak_max": -1.0
+}

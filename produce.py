@@ -36,6 +36,14 @@ def main(argv=None):
     d=sub.add_parser('draft');d.add_argument('--ideas',type=Path,required=True);d.add_argument('--idea',required=True);d.add_argument('--id',required=True);d.add_argument('--out',type=Path);d.add_argument('--repo',type=Path)
     q=sub.add_parser('story-qc',help='Evaluate spoken story quality before synthesis')
     q.add_argument('brief',type=Path);q.add_argument('--assessment',type=Path)
+    release=sub.add_parser('release-qc',help='Audit or record owner-approved local release eligibility')
+    release.add_argument('brief',type=Path)
+    evidence=release.add_mutually_exclusive_group()
+    evidence.add_argument('--intake',type=Path)
+    evidence.add_argument('--template-out',type=Path)
+    evidence.add_argument('--verify-manifest',type=Path)
+    release.add_argument('--approve-report-sha256')
+    release.add_argument('--approver')
     for name in ('check','approve','run','status','legacy-preview'):
         s=sub.add_parser(name);s.add_argument('brief',type=Path)
         if name=='status':s.add_argument('--for-queue',action='store_true')
@@ -77,6 +85,21 @@ def main(argv=None):
             raise GateError('Legacy brief is not eligible for V7.6 approval. Use check or explicitly re-author as schema 2.')
         if a.cmd=='legacy-preview':raise GateError('Legacy command only accepts V7.3 schema 1')
         e=Episode(ROOT,b)
+        if a.cmd=='release-qc':
+            from release_qc import approve_release,audit_release,verified_publish_manifest
+            if a.approve_report_sha256 or a.approver:
+                if not (a.intake and a.approve_report_sha256 and a.approver):
+                    p.error('Release approval requires --intake, --approve-report-sha256 and --approver')
+                path=approve_release(e,load(a.intake),a.approve_report_sha256,a.approver)
+                show(dict(state='eligible_for_authorized_upload',manifest=str(path)))
+                return 0
+            if a.verify_manifest:
+                show(verified_publish_manifest(e,a.verify_manifest));return 0
+            report,template=audit_release(e,load(a.intake) if a.intake else None)
+            if a.template_out:immutable(a.template_out,template)
+            show(dict(report=report,report_sha256=canonical(report),
+                      template=str(a.template_out) if a.template_out else template if a.intake is None else None))
+            return 2 if report['decision']=='blocked' else 0
         if a.cmd=='retention':
             show(import_retention(e,a.csv,a.axis,a.retention_unit,a.fixture,metadata(a.cohort,a.start_date,a.end_date,a.views,a.video_url,a.posted_date),a.out,a.position_column,a.retention_column));return 0
         if a.cmd=='feedback':show(feedback(e,a.analysis,a.out));return 0
