@@ -212,7 +212,7 @@ class YouTube:
         return next(iter(matches), None)
 
 
-def verify_video(video, channel_id, video_id, metadata):
+def verify_video(video, channel_id, video_id, metadata, *, studio_disclosure=None):
     snippet, status = video.get('snippet', {}), video.get('status', {})
     if video.get('id') != video_id or snippet.get('channelId') != channel_id:
         raise APIError('uploaded_video_identity_mismatch')
@@ -227,9 +227,17 @@ def verify_video(video, channel_id, video_id, metadata):
         actual = snippet.get(key)
         if (sorted(actual) if key == 'tags' and isinstance(actual, list) else actual) != (sorted(value) if key == 'tags' else value):
             raise APIError('uploaded_metadata_mismatch')
-    for key in ('selfDeclaredMadeForKids','containsSyntheticMedia'):
-        if status.get(key) is not metadata['status'][key]:
-            raise APIError('uploaded_owner_settings_unverified')
-    if 'madeForKids' in status and status['madeForKids'] is not metadata['status']['selfDeclaredMadeForKids']:
+    declared_audience = metadata['status']['selfDeclaredMadeForKids']
+    if 'selfDeclaredMadeForKids' not in status:
+        raise APIError('uploaded_audience_declaration_missing')
+    if status['selfDeclaredMadeForKids'] is not declared_audience:
+        raise APIError('uploaded_audience_declaration_mismatch')
+    if 'madeForKids' in status and status['madeForKids'] is not declared_audience:
         raise APIError('uploaded_audience_override')
+    expected_disclosure = metadata['status']['containsSyntheticMedia']
+    if 'containsSyntheticMedia' in status:
+        if status['containsSyntheticMedia'] is not expected_disclosure:
+            raise APIError('uploaded_synthetic_disclosure_mismatch')
+    elif studio_disclosure is not expected_disclosure:
+        raise APIError('uploaded_synthetic_disclosure_missing')
     return True

@@ -5,12 +5,40 @@ from pathlib import Path
 import sqlite3
 import time
 
+from v74_media import canonical
 from youtube_api import APIError, retry_seconds, upload_metadata, verify_video
 
 
 CHUNK_SIZE = 4 * 1024 * 1024
 MAX_CHUNKS = 8
+STUDIO_EVIDENCE_MAX_AGE_SECONDS = 900
 COLUMNS = ('state', 'detail', 'offset', 'session', 'video_id', 'reconcile', 'failures', 'next_at')
+
+
+def release_identity(approval, channel_id):
+    report = approval['report']
+    return dict(channel_id=channel_id, media_sha256=report['final_media_sha256'],
+                release_sha256=report['release_sha256'], report_sha256=approval['report_sha256'],
+                size=report['media']['size'])
+
+
+def studio_observation(evidence, identity, video_id, now, expected):
+    required = dict(schema=1, source='youtube_studio', channel_id=identity['channel_id'], video_id=video_id,
+                    report_sha256=identity['report_sha256'], media_sha256=identity['media_sha256'],
+                    url=f'https://studio.youtube.com/video/{video_id}/edit')
+    if (not isinstance(evidence, dict) or
+            set(evidence) != {*required, 'containsSyntheticMedia', 'observed_at_utc', 'observer'} or
+            type(evidence.get('schema')) is not int or any(evidence.get(k) != v for k, v in required.items()) or
+            evidence.get('containsSyntheticMedia') is not expected or
+            not isinstance(evidence.get('observer'), str) or not evidence['observer'].strip()):
+        raise APIError('studio_disclosure_evidence_mismatch')
+    try:
+        observed = datetime.fromisoformat(evidence['observed_at_utc'])
+        if (observed.utcoffset() != timezone.utc.utcoffset(None) or
+                not 0 <= now - observed.timestamp() <= STUDIO_EVIDENCE_MAX_AGE_SECONDS):
+            raise ValueError
+    except (ValueError, TypeError, OSError, OverflowError):
+        raise APIError('studio_disclosure_observation_time_invalid') from None
 
 
 class Upload:
@@ -85,13 +113,42 @@ class Upload:
             self.change(offset=value, state='uploading', detail='', next_at=0,
                         failures=0 if value > row['offset'] else row['failures'])
 
+    def check_video(self, api, row, metadata, now, evidence=None):
+        video = api.video(row['video_id'])
+        fallback = evidence['containsSyntheticMedia'] if evidence else None
+        complete = verify_video(video, row['channel_id'], row['video_id'], metadata, studio_disclosure=fallback)
+        detail = ''
+        if complete and evidence and 'containsSyntheticMedia' not in video['status']:
+            detail = 'synthetic_disclosure_verified_in_studio:' + canonical(evidence)
+        self.change(state='verified' if complete else 'processing', detail=detail, failures=0,
+                    next_at=0 if complete else now + 60)
+
+    def reverify(self, approval, channel_id, video_id, api, *, evidence=None, clock=time.time):
+        """Read back a completed upload without touching the insert or transfer paths."""
+        identity = release_identity(approval, channel_id)
+        row = self.current()
+        if (row is None or not video_id or row['video_id'] != video_id or row['offset'] != row['size'] or
+                row['session'] is not None or row['reconcile'] or
+                any(row[key] != value for key, value in identity.items())):
+            raise APIError('reverify_requires_the_saved_video_and_exact_release')
+        now = clock()
+        if row['next_at'] > now:
+            return self.status()
+        metadata = upload_metadata(approval['intake'], 'szrelease-' + identity['release_sha256'])
+        if evidence is not None:
+            studio_observation(evidence, identity, video_id, now, metadata['status']['containsSyntheticMedia'])
+        try:
+            api.channel(channel_id)
+            self.check_video(api, row, metadata, now, evidence)
+        except APIError as error:
+            self.problem(error, now)
+        return self.status()
+
     def advance(self, approval, media, channel_id, api, *, retry_held=False, clock=time.time):
         report = approval['report']
         marker = 'szrelease-' + report['release_sha256']
         metadata = upload_metadata(approval['intake'], marker)
-        identity = dict(channel_id=channel_id, media_sha256=report['final_media_sha256'],
-                        release_sha256=report['release_sha256'], report_sha256=approval['report_sha256'],
-                        size=report['media']['size'])
+        identity = release_identity(approval, channel_id)
         row = self.reserve(identity)
         now = clock()
         if row['next_at'] > now or row['state'] == 'blocked' or (row['state'] == 'operator_review' and not retry_held):
@@ -114,9 +171,7 @@ class Upload:
                     self.send(api, metadata, Path(media), row)
             row = self.current()
             if row['video_id']:
-                complete = verify_video(api.video(row['video_id']), channel_id, row['video_id'], metadata)
-                self.change(state='verified' if complete else 'processing', detail='', failures=0,
-                            next_at=0 if complete else now + 60)
+                self.check_video(api, row, metadata, now)
         except APIError as error:
             self.problem(error, now)
         return self.status()

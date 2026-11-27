@@ -41,6 +41,8 @@ class Server:
         self.processing = False
         self.privacy = 'private'
         self.owner_fields = True
+        self.audience = False
+        self.disclosure = True
         self.error = None
         self.missing_private = False
 
@@ -62,6 +64,10 @@ class Server:
             assert resource == 'videos'
             snippet = dict(**self.metadata['snippet'], channelId=self.channel)
             status = dict(self.metadata['status'], privacyStatus=self.privacy, uploadStatus='uploaded' if self.processing else 'processed')
+            status['selfDeclaredMadeForKids'] = self.audience
+            status['containsSyntheticMedia'] = self.disclosure
+            if self.audience is None:
+                status.pop('selfDeclaredMadeForKids')
             if not self.owner_fields:
                 status.pop('containsSyntheticMedia')
             if self.missing_private:
@@ -122,6 +128,17 @@ class PrivateTrial(unittest.TestCase):
 
     def starts(self):
         return sum(method == 'POST' for method, _, _ in self.server.calls)
+
+    def reverify(self, *, video_id=VIDEO, evidence=None):
+        with closing(sqlite3.connect(self.root/'trial.sqlite3', isolation_level=None)) as db:
+            return Upload(db, bytes, bytes).reverify(self.approval, cli.CHANNEL_ID, video_id, self.api,
+                                                    evidence=evidence, clock=lambda:self.now)
+
+    def studio_evidence(self):
+        return dict(schema=1, source='youtube_studio', channel_id=cli.CHANNEL_ID, video_id=VIDEO,
+                    report_sha256=self.approval['report_sha256'], media_sha256=self.approval['report']['final_media_sha256'],
+                    url=f'https://studio.youtube.com/video/{VIDEO}/edit', observer='fixture operator',
+                    containsSyntheticMedia=True, observed_at_utc=datetime.fromtimestamp(self.now, timezone.utc).isoformat())
 
     def test_private_processing_and_reopen_reuse_same_video(self):
         self.server.processing = True
@@ -213,8 +230,47 @@ class PrivateTrial(unittest.TestCase):
         self.server.owner_fields = False
         result = self.advance()
         self.assertEqual((result['state'],result['detail'],result['video_id']),
-                         ('blocked','uploaded_owner_settings_unverified',VIDEO))
+                         ('blocked','uploaded_synthetic_disclosure_missing',VIDEO))
         self.assertEqual(self.starts(), 1)
+
+    def test_studio_readback_verifies_same_blocked_id_through_get_only(self):
+        self.server.owner_fields = False
+        self.assertEqual(self.advance()['state'], 'blocked')
+        self.assertEqual(self.reverify()['detail'], 'uploaded_synthetic_disclosure_missing')
+        self.server.calls.clear()
+        for _ in range(2):
+            result = self.reverify(evidence=self.studio_evidence())
+            self.assertEqual((result['state'],result['video_id'],result['offset']), ('verified',VIDEO,len(self.content)))
+            self.assertTrue(result['detail'].startswith('synthetic_disclosure_verified_in_studio:'))
+        self.assertEqual(self.server.calls, [('GET','channels',None),('GET','videos',None)]*2)
+
+    def test_studio_readback_cannot_override_api_or_missing_audience(self):
+        self.server.owner_fields = False
+        self.assertEqual(self.advance()['state'], 'blocked')
+        self.server.owner_fields = True
+        self.server.disclosure = False
+        self.assertEqual(self.reverify(evidence=self.studio_evidence())['detail'], 'uploaded_synthetic_disclosure_mismatch')
+        self.server.audience = True
+        self.assertEqual(self.reverify(evidence=self.studio_evidence())['detail'], 'uploaded_audience_declaration_mismatch')
+        self.server.audience = None
+        self.assertEqual(self.reverify(evidence=self.studio_evidence())['detail'], 'uploaded_audience_declaration_missing')
+        self.assertEqual(self.starts(), 1)
+
+    def test_reverify_requires_the_saved_id_and_fresh_evidence_for_this_release(self):
+        self.server.owner_fields = False
+        self.assertEqual(self.advance()['state'], 'blocked')
+        self.server.calls.clear()
+        with self.assertRaisesRegex(APIError, 'saved_video'):
+            self.reverify(video_id='wrongVideo0', evidence=self.studio_evidence())
+        with self.assertRaisesRegex(APIError, 'evidence_mismatch'):
+            self.reverify(evidence=dict(self.studio_evidence(), report_sha256='0'*64))
+        with self.assertRaisesRegex(APIError, 'evidence_mismatch'):
+            self.reverify(evidence=dict(self.studio_evidence(), containsSyntheticMedia=False))
+        evidence = self.studio_evidence()
+        self.now += 901
+        with self.assertRaisesRegex(APIError, 'time_invalid'):
+            self.reverify(evidence=evidence)
+        self.assertEqual(self.server.calls, [])
 
     def test_changed_media_never_starts_session(self):
         self.media.write_bytes(b'changed bytes')
