@@ -1,0 +1,115 @@
+"""Subject Zero daily review, inventory and capacity evidence. Public writes are disabled."""
+import argparse
+from contextlib import closing
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import sqlite3
+import sys
+
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0,str(ROOT/'engine'))
+from phase6_capacity import evaluate, history
+from phase6_delivery import plan
+from phase6_schedule import CHANNEL_ID, ReleaseLedger, need
+from v4_cache import digest
+from v74_contract import load
+from v74_media import canonical
+from v76_production import verified
+from youtube_oauth import user_data_dir
+from youtube_skills import context
+from yt_local_package import package
+from yt_skill_router import Checkout, route
+
+
+def prepare(ledger, brief, manifest, with_thumbnail, timestamp=None):
+    episode, approval, binding = context(brief, manifest, required=True)
+    checkout = Checkout(ROOT/'tools/youtube-agent-skill')
+    # Only the approved release and its caption timeline enter these production stages.
+    draft, pairs = package(ROOT, episode, approval, with_thumbnail or timestamp is not None, timestamp)
+    release = route(ROOT, checkout, 'release', {'title_pairs':pairs,'release_brief':draft},
+                    episode=episode,binding=binding)
+    transcript = verified(ROOT,approval['report']['captions'])
+    qc = route(ROOT, checkout, 'production-qc', {'transcript':transcript},episode=episode,binding=binding)
+    runs = [release,qc]
+    need(all(item['state']!='blocked_input' for run in runs for item in run['report']['results']),
+         'A production skill had invalid or unverified inputs')
+    report = approval['report']
+    disclosure = approval['intake']['synthetic_disclosure']['decision']=='required'
+    record = dict(channel_id=CHANNEL_ID, episode_id=episode.brief['id'], report_sha256=approval['report_sha256'],
+                  brief_sha256=episode.hashes['brief_sha256'], release_sha256=report['release_sha256'],
+                  disclosure_required=disclosure,
+                  media_sha256=report['final_media_sha256'], package_sha256=canonical(load(draft)),
+                  package_path=draft.relative_to(ROOT).as_posix(),
+                  routes=[dict(path=Path(run['path']).relative_to(ROOT).as_posix(),sha256=digest(Path(run['path']))) for run in runs])
+    ledger.register(record)
+    return dict(inventory=record,delivery=plan(load(draft),report['release_sha256'],disclosure))
+
+
+def private_trial_state():
+    path = user_data_dir().resolve()/'phase5.sqlite3'
+    need(path.is_file(),'The private trial database is not available under this Windows account')
+    with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as db:
+        db.row_factory=sqlite3.Row
+        row = db.execute('SELECT channel_id,video_id,state,offset,size,report_sha256,media_sha256,reconcile FROM trial WHERE slot=1').fetchone()
+        need(row is not None,'No verified private trial exists')
+        return dict(row)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    cmds = parser.add_subparsers(dest='action',required=True)
+    cmds.add_parser('status')
+    cmds.add_parser('pause')
+    cmds.add_parser('link-private-trial')
+    add = cmds.add_parser('prepare-release')
+    add.add_argument('brief',type=Path); add.add_argument('--manifest',type=Path)
+    add.add_argument('--thumbnail',action='store_true'); add.add_argument('--thumbnail-at',type=float)
+    draft = cmds.add_parser('draft-batch'); draft.add_argument('input',type=Path)
+    approve = cmds.add_parser('approve-batch'); approve.add_argument('--date',required=True)
+    approve.add_argument('--batch-sha256',required=True); approve.add_argument('--reviewer',required=True)
+    cancel = cmds.add_parser('cancel-slot'); cancel.add_argument('id',type=int)
+    cap = cmds.add_parser('capacity'); cap.add_argument('--measurements',type=Path)
+    args = parser.parse_args(argv)
+    now = datetime.now(timezone.utc)
+    try:
+        if args.action=='capacity' and not args.measurements:
+            print(json.dumps(history(ROOT),ensure_ascii=False,indent=2))
+            return 0
+        directory = ROOT/'cache/phase6'
+        directory.mkdir(parents=True,exist_ok=True)
+        with closing(sqlite3.connect(directory/'releases.sqlite3',isolation_level=None)) as db:
+            ledger = ReleaseLedger(db)
+            if args.action=='prepare-release':
+                result = prepare(ledger,args.brief,args.manifest,args.thumbnail,args.thumbnail_at)
+            elif args.action=='draft-batch':
+                result = ledger.store_draft(load(args.input),now)
+            elif args.action=='capacity':
+                data = load(args.measurements)
+                inventory = [json.loads(row[0]) for row in db.execute('SELECT record FROM inventory')]
+                releases = {row['episode_id']: row for row in inventory}
+                need(isinstance(data['approvals'],dict) and all(
+                    episode_id in releases and releases[episode_id]['report_sha256']==report
+                    for episode_id,report in data['approvals'].items()), 'Trial revisions must match verified release reports')
+                approved = [releases[episode_id]['brief_sha256'] for episode_id in data['approvals']]
+                result = evaluate(data['attempts'],approved,data['serial_minutes'],data['review_minutes'])
+            else:
+                if args.action=='pause':
+                    ledger.pause()
+                if args.action=='approve-batch':
+                    ledger.review(args.date,args.batch_sha256,args.reviewer,now)
+                if args.action=='cancel-slot':
+                    ledger.cancel(args.id)
+                if args.action=='link-private-trial':
+                    ledger.link_private(private_trial_state())
+                result = ledger.status()
+            print(json.dumps(dict(public_publishing_enabled=False,result=result),ensure_ascii=False,indent=2))
+        return 0
+    except (OSError,ValueError,RuntimeError,sqlite3.Error,KeyError,TypeError) as error:
+        print('PHASE6_STOP:',error,file=sys.stderr)
+        return 2
+
+
+if __name__=='__main__':
+    sys.exit(main())
