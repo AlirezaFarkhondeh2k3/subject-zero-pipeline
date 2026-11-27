@@ -62,6 +62,30 @@ def approved_media(root, manifest, confirmed_sha, short_brief):
     return approval
 
 
+def saved_private(location, media_sha):
+    need(DIGEST.fullmatch(media_sha), 'Use an exact media hash to locate a private upload journal')
+    journal = location / 'phase6-uploads' / (media_sha + '.sqlite3')
+    if not journal.is_file():
+        return None
+    with closing(sqlite3.connect(journal.as_uri() + '?mode=ro', uri=True)) as db:
+        db.row_factory = sqlite3.Row
+        row = db.execute('''SELECT channel_id,media_sha256,report_sha256,release_sha256,size,state,offset,video_id,reconcile
+                            FROM trial WHERE slot=1''').fetchone()
+        return dict(row) if row else None
+
+
+def attach_private(ledger, state, *, require_inventory=False):
+    need(state is not None and state['state'] == 'verified', 'A verified private upload journal is required')
+    registered = ledger.db.execute('SELECT report_sha256 FROM inventory WHERE media_sha256=?',
+                                   (state['media_sha256'],)).fetchone()
+    if registered:
+        need(registered['report_sha256'] == state['report_sha256'], 'The inventory uses a different approval for this media')
+        ledger.link_private(state)
+        return True
+    need(not require_inventory, 'Prepare the exact release package before linking its private upload')
+    return False
+
+
 def advance_private(root, ledger, location, approval, *, api_factory=None, retry_held=False, reverify=None,
                     studio_evidence=None):
     """Caller supplies an approved release and a separately authorized exact command."""
@@ -71,7 +95,7 @@ def advance_private(root, ledger, location, approval, *, api_factory=None, retry
          'Private upload requires an exact media hash')
     need(not location.is_relative_to(root), 'Keep OAuth and resumable sessions outside the repository')
     with episode_lock(location):
-        ledger.require_undelivered(media_sha)
+        ledger.require_undelivered(media_sha, saved_private(location, media_sha), report_sha256=approval.get('report_sha256'))
         legacy = location / 'phase5.sqlite3'
         if legacy.is_file():
             with closing(sqlite3.connect(legacy.as_uri() + '?mode=ro', uri=True)) as db:
@@ -89,9 +113,12 @@ def advance_private(root, ledger, location, approval, *, api_factory=None, retry
             if row['state'] != 'empty':
                 need(all(row[key] == value for key, value in release_identity(approval, CHANNEL_ID).items()),
                      'The private upload journal already belongs to a different approval')
-                if row['state'] == 'verified' and not reverify:
-                    return row
-            api = api_factory() if api_factory else YouTube(refresh(Vault(location / 'oauth.dpapi').load()))
-            if reverify:
-                return upload.reverify(approval, CHANNEL_ID, reverify, api, evidence=studio_evidence)
-            return upload.advance(approval, media, CHANNEL_ID, api, retry_held=retry_held)
+            if row['state'] != 'verified' or reverify:
+                api = api_factory() if api_factory else YouTube(refresh(Vault(location / 'oauth.dpapi').load()))
+                if reverify:
+                    row = upload.reverify(approval, CHANNEL_ID, reverify, api, evidence=studio_evidence)
+                else:
+                    row = upload.advance(approval, media, CHANNEL_ID, api, retry_held=retry_held)
+            if row['state'] == 'verified':
+                row['inventory_linked'] = attach_private(ledger, row)
+            return row

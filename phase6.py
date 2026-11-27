@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0,str(ROOT/'engine'))
 from phase6_capacity import evaluate, history
 from phase6_delivery import plan, verified_package
-from phase6_private import advance_private, approved_media
+from phase6_private import advance_private, approved_media, attach_private, saved_private
 from phase6_schedule import CHANNEL_ID, ReleaseLedger, need
 from apollo12_delivery import RECEIPT_SHA, observe_private, studio_bindings
 from v4_cache import digest
@@ -99,6 +99,8 @@ def main(argv=None):
     cmds.add_parser('status')
     cmds.add_parser('pause')
     cmds.add_parser('link-private-trial')
+    link = cmds.add_parser('link-private-upload', help='Link a verified upload journal after package preparation')
+    link.add_argument('--media-sha256', required=True)
     reconcile = cmds.add_parser('reconcile-apollo12', help='Bind the exact Studio deliveries and optionally read them via API')
     reconcile.add_argument('--read-api', action='store_true', help='Refresh the existing credential and read both videos')
     private = cmds.add_parser('private-upload', help='Advance one separately authorized private upload')
@@ -178,6 +180,13 @@ def main(argv=None):
                     ledger.cancel(args.id)
                 if args.action=='link-private-trial':
                     ledger.link_private(private_trial_state())
+                if args.action=='link-private-upload':
+                    location = user_data_dir().resolve()
+                    need(not location.is_relative_to(ROOT), 'Keep upload journals outside the repository')
+                    journal = saved_private(location, args.media_sha256)
+                    need(journal is not None and journal['media_sha256'] == args.media_sha256,
+                         'The exact private upload journal is unavailable')
+                    attach_private(ledger, journal, require_inventory=True)
                 result = ledger.status()
             print(json.dumps(dict(public_publishing_enabled=False,result=result),ensure_ascii=False,indent=2))
             if args.action=='private-upload' and result['state'] not in ('uploading', 'processing', 'verified'):

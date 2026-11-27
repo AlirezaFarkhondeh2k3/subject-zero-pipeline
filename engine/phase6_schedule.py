@@ -164,11 +164,16 @@ class ReleaseLedger:
                     self.db.execute('UPDATE private_bindings SET observation=? WHERE media_sha256=?',
                                     (json.dumps(observations[video], sort_keys=True), media))
 
-    def require_undelivered(self, media_sha256):
-        need(not self.db.execute('SELECT 1 FROM private_bindings WHERE media_sha256=?', (media_sha256,)).fetchone()
-             and not self.db.execute('SELECT 1 FROM inventory WHERE media_sha256=? AND video_id IS NOT NULL',
-                                     (media_sha256,)).fetchone(),
-             'This exact media already has a YouTube delivery binding')
+    def require_undelivered(self, media_sha256, journal=None, *, report_sha256=None):
+        adopted = self.db.execute('SELECT 1 FROM private_bindings WHERE media_sha256=?', (media_sha256,)).fetchone()
+        registered = self.db.execute('SELECT report_sha256,video_id FROM inventory WHERE media_sha256=?',
+                                     (media_sha256,)).fetchone()
+        linked = registered and registered['video_id']
+        same_upload = linked and journal and journal.get('media_sha256') == media_sha256 and all(
+            registered[key] == journal.get(key) for key in ('report_sha256', 'video_id'))
+        need(not adopted and (not linked or same_upload), 'This exact media already has a YouTube delivery binding')
+        need(report_sha256 is None or not registered or registered['report_sha256'] == report_sha256,
+             'The inventory uses a different approval for this media')
 
     def draft(self, draft, now):
         need(isinstance(draft, dict) and set(draft) == {'schema','date','slots'} and type(draft['schema']) is int and
