@@ -1,5 +1,7 @@
 import {paintCaption} from './landscape_captions.mjs';
 
+export {agena, gemini, horizon, label, sideWindow, smooth};
+
 function shape(ctx, points, fill, edge = fill) {
     ctx.beginPath();
     ctx.moveTo(...points[0]);
