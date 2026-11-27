@@ -140,10 +140,14 @@ def candidate_dir(doc):
     return ROOT / 'output/documentary' / doc['id'] / canonical(doc)
 
 
-def implementation():
-    return dict(script=digest(Path(__file__)), styles=digest(TREATMENTS),
-                landscape=signatures(('landscape_comparison.py',)),
-                picture=picture_code_identity())
+def implementation(doc=None):
+    code = dict(script=digest(Path(__file__)), styles=digest(TREATMENTS),
+                landscape=signatures(('landscape_comparison.py',)), picture=picture_code_identity())
+    if doc and 'cinematic_revision' in doc:
+        code['cinematic'] = signatures(('documentary_cinematic_final.py',
+                                        'documentary_cinematic_sample.py',
+                                        'documentary_cinematic_sample.mjs'))
+    return code
 
 
 def verified_candidate(doc, profile):
@@ -164,7 +168,7 @@ def require_approval(doc, profile):
     if profile == 'final':
         pointer, preview = verified_candidate(doc, 'preview')
         if (read(directory / 'preview.approved.json') != pointer
-                or preview['implementation'] != implementation()):
+                or preview['implementation'] != implementation(doc)):
             raise ValueError('Approve the current exact preview from this implementation before final')
 
 
@@ -232,11 +236,18 @@ def worker(doc, profile):
     source, bench, node = preflight(ROOT, profile)
     size = PREVIEW if profile == 'preview' else CANVAS
     dimensions = f'{size[0]}x{size[1]}'
-    impl = implementation()
+    impl = implementation(doc)
     rt = runtime_identity(bench, node, ROOT, profile)
     run = Run(ROOT, doc, 'documentary-' + profile)
-    model = voice_identity({})
-    clocks = chapter_clocks(doc, run, node, model)
+    revision = None
+    if 'cinematic_revision' in doc:
+        from documentary_cinematic_final import CinematicRevision
+        revision = CinematicRevision(doc)
+        clocks = revision.clocks()
+        proof_plan = revision.proof_plan(node)
+    else:
+        model = voice_identity({})
+        clocks = chapter_clocks(doc, run, node, model)
     master, cues = master_clock((ch, data, local_cues) for ch, _, _, data, local_cues, _ in clocks)
     require_duration(master)
     # Prototype scenes use scene-level Foley. Pose frames still drive picture QC.
@@ -246,7 +257,15 @@ def worker(doc, profile):
         voice = np.concatenate([np.load(clock / 'voice.npy', allow_pickle=False)
                                 for _, _, clock, *_ in clocks])
         mix_audio(source, path, master, voice, audio_trace)
-    stems = run.get('mix', 'master-mix', dict(master=master,
+    if revision:
+        if master != revision.manifest['clock']:
+            raise ValueError('Cinematic picture edit must retain the exact parent clock')
+        stems = revision.stage('master-mix')
+        _, _, _, proof_start, proof_end, proof_takes = proof_plan
+        takes = {s['id']: s for s in proof_takes}
+        trace['shots'] = [takes.get(s['id'], s) for s in trace['shots']]
+    else:
+        stems = run.get('mix', 'master-mix', dict(master=master,
                     clock=[digest(clock / 'voice.npy') for _, _, clock, *_ in clocks],
                     code=signatures(('v74_audio.py', 'render_v72.py')),
                     recipe_source=[digest(source / 'music/score.py'),
@@ -259,8 +278,18 @@ def worker(doc, profile):
         visual = {entry['scene']['id']: entry['visual'] for entry in chapter['scenes']}
         data = {**data, 'documentaryVisuals': visual}
         for shot in data['shots']:
+            if revision and shot['id'] in takes:
+                if shot['id'] == proof_takes[0]['id']:
+                    pictures.append(revision.replacement(run, profile, source, bench, node, size,
+                                                         rt, art, proof_plan))
+                    counts.append(proof_end - proof_start)
+                continue
             start, end = shot['start_frame'], shot['end_frame']
             count = end - start
+            if revision and profile == 'preview':
+                pictures.append(revision.preview_part(shot['id']))
+                counts.append(count)
+                continue
             def build(path):
                 film = prepare_landscape_film(source, path / 'film', data, story,
                                               size=size, treatments=TREATMENTS)
@@ -307,11 +336,12 @@ def worker(doc, profile):
     chapter_file = directory / 'chapters.txt'
     immutable_text(chapter_file, chapters)
     manifest = directory / 'manifest.json'
+    provenance = {'cinematic_revision': doc['cinematic_revision']} if revision else {}
     immutable(manifest, dict(brief_sha256=canonical(doc), profile=profile, implementation=impl,
                              clock=master, artifacts=dict(media=file_entry(dest, ROOT),
                              captions=file_entry(captions, ROOT), chapters=file_entry(chapter_file, ROOT),
                              qc=file_entry(media / 'qc.json', ROOT),
-                             loudness=file_entry(media / 'loudness.json', ROOT))))
+                             loudness=file_entry(media / 'loudness.json', ROOT)), **provenance))
     save(candidate_dir(doc) / (profile + '.json'), file_entry(manifest, ROOT))
     run.finish(manifest, media / 'qc.json')
     print('CANDIDATE:', dest, digest(dest), flush=True)
@@ -320,6 +350,7 @@ def worker(doc, profile):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--cinematic', action='store_true', help='Use the reviewed Apollo 12 cinematic revision')
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--check', action='store_true')
     mode.add_argument('--approve-story', metavar='BRIEF_SHA256')
@@ -330,9 +361,15 @@ def main():
     args = parser.parse_args()
     try:
         doc = plan()
+        if args.cinematic:
+            from documentary_cinematic_final import CinematicRevision, revision_brief
+            doc = revision_brief(doc)
         directory = candidate_dir(doc)
         if args.check:
-            inspect(doc)
+            if args.cinematic:
+                CinematicRevision(doc).check(node_path(ROOT))
+            else:
+                inspect(doc)
         elif args.approve_story:
             if args.approve_story != canonical(doc):
                 raise ValueError('Documentary brief checksum does not match')
@@ -361,7 +398,7 @@ def main():
                 check_media_host()
                 preflight(ROOT, args.render)
                 return guarded_run([sys.executable, '-B', str(Path(__file__).resolve()),
-                                    '--_worker', args.render], ROOT)
+                                    '--_worker', args.render, *(['--cinematic'] if args.cinematic else [])], ROOT)
     except (Deferred, SafetyStop, ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
         print(f'Documentary stopped: {exc}', file=sys.stderr)
         return 1
