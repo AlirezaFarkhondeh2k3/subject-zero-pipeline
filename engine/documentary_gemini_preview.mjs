@@ -14,6 +14,25 @@ function exterior(ctx, mode, p, labels) {
 }
 
 function evidence(ctx, mode, p) {
+    if (mode === 'radio_gap') {
+        horizon(ctx, 960, 686, 0);
+        const craftX = 680 + 541 * p;
+        const signal = 1 - smooth((p - .25) / .4);
+        ctx.save();
+        ctx.globalAlpha = signal;
+        ctx.setLineDash([12, 12]);
+        ctx.beginPath();
+        ctx.moveTo(460, 708);
+        ctx.lineTo(craftX, 395);
+        ctx.strokeStyle = '#a5d9da';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+        ctx.restore();
+        gemini(ctx, craftX, 397, 0);
+        label(ctx, 'TRACKING NETWORK  /  SCHEMATIC', 190, 777, 35);
+        if (p >= .65) label(ctx, 'OUT OF RADIO RANGE', 725, 230, 41, '#fac77b');
+        return;
+    }
     if (mode === 'water') {
         horizon(ctx, 960, 577, 0);
         gemini(ctx, 960, 622 + 3 * Math.sin(p * Math.PI * 3), -.7);

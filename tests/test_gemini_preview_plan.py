@@ -42,12 +42,14 @@ const words = [];
 const blank = () => {};
 const ctx = Object.assign(Object.fromEntries(['save', 'restore', 'fillRect', 'beginPath', 'closePath',
     'moveTo', 'lineTo', 'fill', 'stroke', 'clip', 'rect', 'translate', 'scale', 'rotate', 'quadraticCurveTo',
-    'arc'].map(key => [key, blank])), {createLinearGradient: () => ({addColorStop: blank}),
+    'arc', 'setLineDash'].map(key => [key, blank])), {createLinearGradient: () => ({addColorStop: blank}),
     fillText: text => words.push(text), measureText: text => ({width: text.length * 27})});
 globalThis.window = {render: blank};
-installTreatment({width: 1920, height: 1080, getContext: () => ctx}, {fps: 24, duration_frames: 48,
-    shots: [{id: 'one', start_frame: 0, end_frame: 24}, {id: 'two', start_frame: 24, end_frame: 48}],
-    geminiVisuals: {one: {kind: 'exterior', mode: 'separate_labeled'}, two: {kind: 'evidence', mode: 'recovery_map'}},
+installTreatment({width: 1920, height: 1080, getContext: () => ctx}, {fps: 24, duration_frames: 72,
+    shots: [{id: 'one', start_frame: 0, end_frame: 24}, {id: 'two', start_frame: 24, end_frame: 48},
+            {id: 'three', start_frame: 48, end_frame: 72}],
+    geminiVisuals: {one: {kind: 'exterior', mode: 'separate_labeled'}, two: {kind: 'evidence', mode: 'recovery_map'},
+                    three: {kind: 'evidence', mode: 'radio_gap'}},
     craftLabels: ['CREW CAPSULE', 'DOCKING TARGET'],
     geminiCues: [{start_frame: 24, end_frame: 48, words: [{text: 'Pacific'}]}]});
 window.render(.5);
@@ -56,6 +58,11 @@ words.length = 0;
 window.render(1.5);
 assert.ok(words.includes('RECOVERY AREA') && words.includes('Pacific'));
 assert.ok(!words.includes('CREW CAPSULE'));
+words.length = 0;
+window.render(2.1);
+assert.ok(words.includes('TRACKING NETWORK  /  SCHEMATIC') && !words.includes('OUT OF RADIO RANGE'));
+window.render(2.9);
+assert.ok(words.includes('OUT OF RADIO RANGE'));
 """
         subprocess.run([preview.node_path(preview.ROOT), '--input-type=module', '--eval', script],
                        cwd=preview.ROOT, check=True)

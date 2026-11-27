@@ -34,7 +34,7 @@ DIRECTION = PLAN.with_name('gemini8_full_direction.json')
 TREATMENT = Path(__file__).with_suffix('.mjs')
 SIZE = f'{PREVIEW[0]}x{PREVIEW[1]}'
 EXTERIOR = {'approach', 'coupled', 'separate', 'separate_labeled'}
-EVIDENCE = {'systems', 'reserve', 'recovery_map', 'water'}
+EVIDENCE = {'systems', 'reserve', 'recovery_map', 'water', 'radio_gap'}
 CABIN = {'opening', 'correct', 'quiet', 'drift', 'roll', 'stabilize', 'trend'}
 CONTROL = {'opening', 'correct', 'stabilize'}
 
@@ -91,6 +91,11 @@ def load_plan():
         for block in chapter['blocks']:
             if block.get('reuse') == 'tension_proof':
                 scenes = proof_doc['chapters'][0]['scenes']
+            elif 'insert' in block:
+                if block['source'] not in draft['sources']:
+                    raise ValueError(f"Unknown source for {block['id']}")
+                scenes = [dict(visual=mode, scene=make_scene(f"{block['id']}_{i}", mode, line))
+                          for i, (mode, line) in enumerate(block['insert'], 1)]
             else:
                 scenes = []
                 for index, *modes in block['paragraphs']:
