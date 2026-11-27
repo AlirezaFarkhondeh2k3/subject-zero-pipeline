@@ -107,15 +107,17 @@ def token_request(client, transport=http_request, **grant):
     return result
 
 
-def refresh(record, transport=http_request):
+def refresh(record, transport=http_request, *, scopes=SCOPES, exact=False):
     client = {key: record[key] for key in ('client_id', 'client_secret')}
     result = token_request(client, transport, grant_type='refresh_token', refresh_token=record['refresh_token'])
-    if 'scope' in result and not set(SCOPES) <= set(result['scope'].split()):
+    granted = set(result.get('scope', '').split())
+    if (exact and granted != set(scopes)) or ('scope' in result and not set(scopes) <= granted):
         raise APIError('required_oauth_scopes_missing', 'auth')
     return result['access_token']
 
 
-def authorize(client, transport=http_request, open_browser=webbrowser.open, *, wait_seconds=180):
+def authorize(client, transport=http_request, open_browser=webbrowser.open, *, wait_seconds=180,
+              scopes=SCOPES, exact=False):
     state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(64)
     challenge = base64.urlsafe_b64encode(sha256(verifier.encode('ascii')).digest()).rstrip(b'=').decode('ascii')
     callback = {}
@@ -146,7 +148,7 @@ def authorize(client, transport=http_request, open_browser=webbrowser.open, *, w
         server.timeout = 1
         redirect = f'http://127.0.0.1:{server.server_port}/callback'
         url = AUTH_URL + '?' + urlencode(dict(client_id=client['client_id'], redirect_uri=redirect,
-            response_type='code', scope=' '.join(SCOPES), state=state, code_challenge=challenge,
+            response_type='code', scope=' '.join(scopes), state=state, code_challenge=challenge,
             code_challenge_method='S256', access_type='offline', prompt='consent'))
         if not open_browser(url):
             raise APIError('could_not_open_oauth_browser', 'auth')
@@ -157,7 +159,8 @@ def authorize(client, transport=http_request, open_browser=webbrowser.open, *, w
         raise APIError('desktop_oauth_denied_or_timed_out', 'auth')
     result = token_request(client, transport, grant_type='authorization_code', code=callback['code'],
                            redirect_uri=redirect, code_verifier=verifier)
-    if not isinstance(result.get('refresh_token'), str) or not result['refresh_token'] or not (
-            set(SCOPES) <= set(result.get('scope', '').split())):
+    granted = set(result.get('scope', '').split())
+    if (not isinstance(result.get('refresh_token'), str) or not result['refresh_token'] or
+            not set(scopes) <= granted or (exact and granted != set(scopes))):
         raise APIError('refresh_token_or_required_scopes_missing', 'auth')
     return {**client, 'refresh_token': result['refresh_token']}, result['access_token']

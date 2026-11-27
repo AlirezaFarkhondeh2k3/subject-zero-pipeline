@@ -10,6 +10,12 @@ from youtube_api import VIDEO_ID
 WINDOW_HOURS = {'72h': 72, '7d': 168, '28d': 672}
 PACIFIC = ZoneInfo('America/Los_Angeles')
 ADDITIVE = dict(views='views', engagedViews='engaged_views', estimatedMinutesWatched='watch_time_minutes')
+ANALYTICS_ENDPOINT = 'https://youtubeanalytics.googleapis.com/v2/reports'
+
+
+def daily_query(start, end):
+    return dict(ids='channel==' + CHANNEL_ID, dimensions='day', metrics=','.join(ADDITIVE), sort='day',
+                startDate=start.isoformat(), endDate=end.isoformat())
 
 
 def query_plan(video_id, published, window):
@@ -17,10 +23,7 @@ def query_plan(video_id, published, window):
     target = published.astimezone(timezone.utc) + timedelta(hours=WINDOW_HOURS[window])
     start = published.astimezone(PACIFIC).date()
     end = target.astimezone(PACIFIC).date() - timedelta(days=1)
-    return dict(endpoint='https://youtubeanalytics.googleapis.com/v2/reports',
-                query=dict(ids='channel==' + CHANNEL_ID, filters='video==' + video_id,
-                           dimensions='day', metrics=','.join(ADDITIVE), sort='day',
-                           startDate=start.isoformat(), endDate=end.isoformat()),
+    return dict(endpoint=ANALYTICS_ENDPOINT, query=dict(daily_query(start, end), filters='video==' + video_id),
                 window_due_utc=target.isoformat())
 
 
