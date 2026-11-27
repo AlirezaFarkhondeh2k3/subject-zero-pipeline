@@ -53,6 +53,8 @@ def daily_metrics(report, query):
                  'Analytics supplied an invalid count or watch-time value')
             sums[key] += number
     missing_days = sorted(dates - seen)
-    metrics = {} if missing_days else {ADDITIVE[key]: str(value) for key, value in sums.items()
-                                       if key not in missing_values}
-    return dict(metrics=metrics, missing_days=missing_days, missing_values=sorted(missing_values))
+    observed_metrics = {ADDITIVE[key]: str(value) for key, value in sums.items()
+                        if seen and key not in missing_values}
+    return dict(metrics={} if missing_days else observed_metrics,
+                observed_metrics=observed_metrics, latest_observed_day=max(seen, default=None),
+                missing_days=missing_days, missing_values=sorted(missing_values))

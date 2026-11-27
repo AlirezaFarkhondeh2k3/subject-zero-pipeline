@@ -69,6 +69,8 @@ class AnalyticsTests(unittest.TestCase):
             self.assertEqual(query['endDate'], ['2026-11-26'])
             self.assertEqual(first['observed_days'], 1)
             self.assertEqual(first['metrics'], {})
+            self.assertEqual(first['observed_metrics'], {'views': '0', 'engaged_views': '0', 'watch_time_minutes': '0'})
+            self.assertEqual(first['latest_observed_day'], '2026-11-26')
             self.assertTrue(result.pop('cached'))
             self.assertFalse(first.pop('cached'))
             self.assertEqual(result, first)

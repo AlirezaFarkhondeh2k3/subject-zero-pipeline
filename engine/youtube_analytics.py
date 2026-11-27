@@ -44,6 +44,12 @@ def fetch_report(api, query):
     return expect(response, 200).json()
 
 
+def summarize_channel(report, query):
+    parsed = daily_metrics(report, query)
+    return dict(channel_id=CHANNEL_ID, start_date=query['startDate'], end_date=query['endDate'],
+                observed_days=28 - len(parsed['missing_days']), **parsed)
+
+
 def channel_snapshot(location, *, clock=lambda: datetime.now(timezone.utc), open_api=analytics_client):
     now = clock()
     end = now.astimezone(PACIFIC).date() - timedelta(days=1)
@@ -57,7 +63,7 @@ def channel_snapshot(location, *, clock=lambda: datetime.now(timezone.utc), open
         previous = read(path)
         age = now - datetime.fromisoformat(previous['observed_at_utc'])
         if timedelta(0) <= age < CACHE_AGE and previous['query'] == query:
-            return dict(cached=True, path=str(path), **previous['summary'])
+            return dict(cached=True, path=str(path), **summarize_channel(previous['response'], query))
         if age >= CACHE_AGE or age < timedelta(0):
             path.unlink()
     try:
@@ -68,8 +74,6 @@ def channel_snapshot(location, *, clock=lambda: datetime.now(timezone.utc), open
         if error.kind == 'auth':
             path.unlink(missing_ok=True)
         raise
-    parsed = daily_metrics(report, query)
-    summary = dict(channel_id=CHANNEL_ID, start_date=query['startDate'], end_date=query['endDate'],
-                   observed_days=28 - len(parsed['missing_days']), **parsed)
+    summary = summarize_channel(report, query)
     save(path, dict(query=query, response=report, observed_at_utc=now.isoformat(), summary=summary))
     return dict(cached=False, path=str(path), **summary)
