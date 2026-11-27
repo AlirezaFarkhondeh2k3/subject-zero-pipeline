@@ -89,6 +89,25 @@ class QueueTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'lease lost'):
                 self.q.renew(first)
 
+    def test_due_time_and_lease_across_repeated_local_hour(self):
+        before = datetime.fromisoformat('2026-10-25T02:30:00+02:00')
+        after = datetime.fromisoformat('2026-10-25T02:30:00+01:00')
+        self.now = before
+        queue = Queue(self.root, self.root/'clock.sqlite3', lambda: self.now)
+        with closing(queue.db):
+            queue.enqueue(dict(self.intent, due_at_utc='2026-10-25T01:30:00Z'))
+            self.assertEqual(queue.claim(), (None, False))
+            self.now = after
+            first, recovered = queue.claim()
+            self.assertFalse(recovered)
+            self.assertEqual(first['id'], 1)
+            self.now = before
+            self.assertEqual(queue.claim(), (None, False))
+            self.now = after + timedelta(seconds=121)
+            later, recovered = queue.claim()
+            self.assertTrue(recovered)
+            self.assertNotEqual(first['lease_token'], later['lease_token'])
+
     def test_review_and_pause_do_not_reserve(self):
         self.q.pause(True)
         self.assertEqual(self.q.run_once(self.a)['result'], 'paused')
