@@ -49,12 +49,22 @@ def comparison_timeline():
     return story, data, cues, trace, node
 
 
-def landscape_script(js):
+def landscape_script(js, *, actor_layer=False):
     """Adapt the existing scene assembly without changing the Shorts recipe."""
+    install = 'installTreatment(canvas,DATA);'
+    if actor_layer:
+        install = """installTreatment(canvas,DATA,f=>{
+          const s=SHOTS.find(v=>f>=v.start_frame&&f<v.end_frame);
+          const p=RESOLVED.shots[s.index].frames[f-s.start_frame],c=p.camera;
+          frame(f/24,{amp:1.3});S.lwScale=1;
+          push();translate(canvas.width/2,canvas.height/2);scale(c.z);translate(-c.x,-c.y);
+          for(const actor of p.actors)zero74(actor,p.objects,f/24,s);
+          pop();
+        });"""
     replacements = [
         ('translate(540+c.shakeX,910+c.shakeY)', 'translate(canvas.width/2+c.shakeX,canvas.height/2+c.shakeY)', 1),
         ('g.fillRect(0,0,1080,1920)', 'g.fillRect(0,0,canvas.width,canvas.height)', 3),
-        ('window.READY=true;', 'installTreatment(canvas,DATA);\nwindow.READY=true;', 1),
+        ('window.READY=true;', install+'\nwindow.READY=true;', 1),
     ]
     for old, new, count in replacements:
         if js.count(old) != count:
@@ -82,10 +92,10 @@ def check():
     print(json.dumps(describe(data, cues, trace), indent=2))
 
 
-def prepare_landscape_film(source, directory, data, story, *, size=PREVIEW, treatments=TREATMENTS):
+def prepare_landscape_film(source, directory, data, story, *, size=PREVIEW, treatments=TREATMENTS, actor_layer=False):
     film = prepare_film(source, directory, data, [], story, preview=False)
     main = film / 'main.js'
-    main.write_text(landscape_script(main.read_text(encoding='utf-8')), encoding='utf-8')
+    main.write_text(landscape_script(main.read_text(encoding='utf-8'), actor_layer=actor_layer), encoding='utf-8')
     page = film / 'index.html'
     html = page.read_text(encoding='utf-8')
     marker = '<canvas width="1080" height="1920"></canvas>'
