@@ -1,6 +1,7 @@
 """Offline editorial helpers. No model, scraping or fabricated performance data."""
 from __future__ import annotations
 import copy, json, subprocess, sys, tempfile
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -123,6 +124,78 @@ def compile_brief(brief):
     publishing=dict(**copy.deepcopy(pub),selected_hook=selected,hooks=copy.deepcopy(hooks),hook_scores=None,hook_score_status='skipped',hook_score_provenance=None,research_refs=refs,research_provenance=None)
     return story,publishing,report
 
+
+TEXT_DISPLAYS = {'monitor', 'board', 'phone'}
+PHYSICAL_MOTIONS = {'walk', 'enter', 'run', 'sit', 'fall', 'hide', 'grab', 'interact'}
+
+
+def shot_structure(story):
+    """Coarse composition sequence, independent of plot text, names and setting."""
+    return tuple(
+        (scene['camera']['mode'], round(scene['camera']['from'][2], 1),
+         len(scene['actors']), tuple(sorted(obj['type'] for obj in scene['objects'])))
+        for scene in story['scenes']
+    )
+
+
+def creative_review(story, direction, comparisons=()):
+    """Surface patterns for editorial review without changing any approval evidence."""
+    scenes = story['scenes']
+    structure = shot_structure(story)
+    monitor_led, text_led, physical = [], [], []
+    required_objects = {}
+    for req in direction['requirements']:
+        if req['kind'] == 'show_object':
+            required_objects.setdefault(req['scene'], set()).add(req['object'])
+
+    for scene in scenes:
+        scene_id = scene['id']
+        props = required_objects.get(scene_id, set())
+        evidence = [obj for obj in scene['objects'] if obj['id'] in props]
+        display_text = [obj for obj in evidence if obj['type'] in TEXT_DISPLAYS
+                        and (obj.get('lines') or obj.get('after'))]
+        if any(obj['type'] == 'monitor' for obj in display_text):
+            monitor_led.append(scene_id)
+        if display_text and len(display_text) == len(evidence):
+            text_led.append(scene_id)
+        moving_props = any(obj['type'] not in TEXT_DISPLAYS and 'motion' in obj
+                           and obj['motion'] != CATALOG['objects'][obj['type']]['baseline']
+                           for obj in scene['objects'])
+        if (moving_props or any(event['kind'] != 'react' for event in scene.get('events', []))
+                or any(actor.get('motion') in PHYSICAL_MOTIONS for actor in scene['actors'])):
+            physical.append(scene_id)
+
+    findings = []
+    def flag(code, scene_ids, message):
+        findings.append(dict(code=code, scenes=scene_ids, message=message))
+
+    monitor_heavy = len(monitor_led) >= 3 and len(monitor_led) * 3 >= len(scenes) * 2
+    if monitor_heavy:
+        flag('MONITOR_DEPENDENCE', monitor_led,
+             'Text-bearing monitors recur as required evidence. Review which clues could be conveyed through staging or consequences.')
+    counts = Counter(structure)
+    repeated = [scene['id'] for scene, shot in zip(scenes, structure)
+                if counts[shot] >= 3 and counts[shot] * 2 >= len(scenes)]
+    matches = sorted({other['id'] for other in comparisons
+                      if other['id'] != story['id'] and len(scenes) >= 3
+                      and shot_structure(other) == structure})
+    if repeated:
+        flag('REPEATED_COMPOSITION', repeated,
+             'The same coarse composition dominates. Review what each shot needs the audience to see.')
+    if matches:
+        flag('REUSED_SHOT_SEQUENCE', [scene['id'] for scene in scenes],
+             'The coarse shot sequence matches another brief. Review whether the new episode needs different staging.')
+    if (monitor_heavy or repeated or matches) and len(physical) * 4 <= len(scenes):
+        flag('LITTLE_PHYSICAL_PROGRESSION', [scene['id'] for scene in scenes if scene['id'] not in physical],
+             'A recurring visual pattern has little authored physical change. Review whether staging shows the consequences of the character’s choices.')
+    bookends = [scenes[0], scenes[-1]]
+    if all(scene['id'] in text_led and scene['id'] not in physical
+           and len(scene['actors']) <= 1 for scene in bookends):
+        flag('TEXT_LED_BOOKENDS', [scene['id'] for scene in bookends],
+             'Both the opening and ending rely on text-bearing props as the only required object evidence. Check what viewers can infer before reading.')
+    return dict(findings=findings, matching_episode_ids=matches, monitor_evidence_scenes=monitor_led,
+                physical_action_scenes=physical)
+
 def score(brief,publishing,repo):
     if repo is None:return publishing
     repo=Path(repo).resolve()
@@ -149,7 +222,26 @@ def score(brief,publishing,repo):
     canonical(scores)
     return dict(publishing,hook_scores=scores,hook_score_status='measured',hook_score_provenance={'tree':SCORER_TREE,'scorer_sha256':SCORER_FILES['hookscore.py'],'interpretation':'Editorial heuristic, not audience evidence'})
 
-PREMISES=[('bunker_double','A keycard opens a bunker that already contains your double.','bunker'),('orbital_silence','A spacecraft loses power while an impossible signal arrives.','spaceship'),('forest_signal','A warning monitor in the forest predicts your next movement.','forest')]
+PREMISES = [
+    ('bunker_double', 'A keycard opens a bunker that already contains your double.', 'bunker',
+     ['Your double holds the only keycard.', 'The door opens for both of you.',
+      'Someone inside is waiting to trade.', 'Your own face waits downstairs.',
+      'The room has two of you.'],
+     ['Shared access', 'The trade', 'Who gets out'],
+     '[Why you need access] [What each person offers] [Who gains something from your choice]'),
+    ('orbital_silence', 'A spacecraft loses power while an impossible signal arrives.', 'spaceship',
+     ['The call comes from this cabin.', 'Your distress call arrives early.',
+      'The stars go out first.', 'You hear yourself ask for rescue.',
+      'Someone answers from the empty ship.'],
+     ['Signal and source', 'A test under pressure', 'The cost of answering'],
+     '[Why the signal matters to you] [What you test against physical evidence] [What your response costs]'),
+    ('forest_signal', 'A rescue beacon lights up behind you on the trail you just left.', 'forest',
+     ['The beacon followed you uphill.', 'The rescue light is behind you now.',
+      'Something below is calling rescuers.', 'Your way back just lit up.',
+      'The beacon points toward the wrong trail.'],
+     ['The route', 'Conflicting evidence', 'Who follows the beacon'],
+     '[Whom you are trying to reach] [What contradicts the safe route] [What happens when someone trusts the light]'),
+]
 def research(path):
     r=load(path);fields(r,('schema','observations'),(),'/');need(type(r['schema']) is int and r['schema']==1,'/schema','Expected schema 1');array(r['observations'],1,1000,'/observations');seen=set()
     for i,o in enumerate(r['observations']):
@@ -170,14 +262,15 @@ def ideas(path):
     for o in r['observations']:
         for d,k in [(topics,'topic'),(hooks,'hook_pattern')]:d[o[k]]=d.get(o[k],0)+1
     entries=[]
-    for id_,premise,env in PREMISES:
-        entries.append(dict(id=id_,premise=premise,environment=env,hook_candidates=[premise,'What if the warning was about you?','You are alone. The system disagrees.','Something is wrong with the room.','You have one chance to leave.'],headings=['Anomaly','Investigation','Escalation','Reveal','Payoff'],outline='You notice [visible anomaly]. You [supported action]. The evidence reveals [clue]. You [supported escape or reaction]. Then [payoff].'))
+    for id_,premise,env,candidates,headings,outline in PREMISES:
+        entries.append(dict(id=id_,premise=premise,environment=env,hook_candidates=candidates.copy(),
+                            headings=headings.copy(),outline=outline))
     return dict(schema=1,source_sha256=digest(Path(path)),observations=r['observations'],topics=topics,hook_patterns=hooks,metrics_status='No performance ranking; supplied metrics may be incomparable or absent.',ideas=entries)
 
 def draft(data,id_,episode):
     ident(episode,'/id');need(isinstance(data,dict) and data.get('schema')==1,'/ideas','Invalid ideas file');matches=[x for x in data.get('ideas',[]) if x.get('id')==id_];need(len(matches)==1,'/idea','Unknown idea');i=matches[0]
     # Deliberately not a render-ready brief: approval must follow authored text and beats.
-    return dict(schema=2,id=episode,title=i['premise'][:100],script=i['outline'],hooks=i['hook_candidates'],selected_hook='',beats=[],publishing=dict(title=i['premise'][:100],description='EDIT: describe the fictional episode.',tags=['science fiction','horror'],cover_brief='EDIT: identify a readable anomaly.'),idea_id=id_,research_refs=[x['id'] for x in data.get('observations',[])],editorial_notes='Unapproved skeleton: select one hook, replace outline with exact narration, author supported beats and requirements, then check.',unsupported=[dict(requirement='Unwritten shot plan',reason='Complete the editable brief before approval')])
+    return dict(schema=2,id=episode,title=i['premise'][:100],script=i['outline'],hooks=i['hook_candidates'],selected_hook='',beats=[],publishing=dict(title=i['premise'][:100],description='EDIT: describe the fictional episode.',tags=['science fiction','horror'],cover_brief='EDIT: identify a readable anomaly.'),idea_id=id_,research_refs=[x['id'] for x in data.get('observations',[])],editorial_notes='Unapproved skeleton. Write spoken motivation, choices and consequences. Direct visible clues and changes in the shot plan. Select a hook and check the completed brief.',unsupported=[dict(requirement='Unwritten shot plan',reason='Complete the editable brief before approval')])
 
 
 def attach_research(brief,publishing,path=None):

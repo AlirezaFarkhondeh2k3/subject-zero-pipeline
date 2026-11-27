@@ -5,7 +5,7 @@ ROOT=Path(__file__).resolve().parent
 sys.path.insert(0,str(ROOT/'engine'))
 from v74_contract import load,ContractError
 from v74_media import canonical
-from v76_creative import compile_brief,score,ideas,draft,attach_research
+from v76_creative import compile_brief,creative_review,score,ideas,draft,attach_research
 from v76_production import Episode,GateError,RenderError,episode_lock,immutable
 from v76_retention import history,import_retention,feedback,metadata,final_review,reviewed_status
 from v77_story_quality import evaluate,prior_episodes
@@ -46,6 +46,7 @@ def main(argv=None):
     release.add_argument('--approver')
     for name in ('check','approve','run','status','legacy-preview'):
         s=sub.add_parser(name);s.add_argument('brief',type=Path)
+        if name=='check':s.add_argument('--compare',type=Path,action='append',default=[],help='Compare coarse shot structure with another schema-2 brief')
         if name=='status':s.add_argument('--for-queue',action='store_true')
         if name=='run':
             s.add_argument('--queue-stage',choices=('run_preview','run_final'))
@@ -77,6 +78,7 @@ def main(argv=None):
         if isinstance(b,dict) and type(b.get('schema')) is int and b['schema']==1:
             import v73_director as v73
             if a.cmd=='check':
+                if a.compare:p.error('--compare requires a schema-2 brief')
                 story=v73.build(b);show({'legacy_schema':1,'production_sha256':canonical(story),'hook_scores':score(b,{},a.repo).get('hook_scores') if a.repo else None,'note':'Legacy renderer only; re-author explicitly for schema-2 approval.'});return 0
             if a.cmd=='legacy-preview':
                 # V7.2 is preserved, not launched without the current thermal guard.
@@ -106,7 +108,12 @@ def main(argv=None):
         research_path=getattr(a,'research',None)
         if research_path is None and b.get('research_refs') and a.brief.with_name('research.json').is_file():research_path=a.brief.with_name('research.json')
         if a.cmd=='check':
-            pub=attach_research(b,score(b,e.publishing,a.repo),research_path);show({**e.hashes,'direction':e.direction,'publishing':pub,'note':'Structural/intent validation only; runtime timing and visibility pending.'});return 0
+            pub=attach_research(b,score(b,e.publishing,a.repo),research_path)
+            comparisons=[compile_brief(load(path))[0] for path in a.compare]
+            show({**e.hashes,'direction':e.direction,'publishing':pub,
+                  'creative_review':creative_review(e.story,e.direction,comparisons),
+                  'note':'Creative findings are advisory. Review runtime timing and visibility in playback.'})
+            return 0
         if a.cmd=='approve':
             if a.assessment and not a.story:p.error('--assessment requires --story')
             if a.story:
