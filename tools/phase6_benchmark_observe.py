@@ -10,14 +10,15 @@ import subprocess
 import sys
 import time
 
-import psutil
-
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'engine'))
-from production_queue import Queue, stamp
-from v4_cache import save
+from production_queue import Production, Queue, stamp
+from v4_cache import Asset, exclusive, save
 from v74_contract import load
-from v74_media import canonical
+from v74_media import canonical, preflight
+from v75_runner import inspect_asset, runtime_identity, signatures, version, voice_identity
+from v76_production import Episode, current_candidate, episode_lock, require, verified
+from v76_retention import reviewed_status
 
 
 def picture_seconds(log):
@@ -39,6 +40,8 @@ def picture_seconds(log):
 
 
 def measure(brief_path, profile, python, resume=False):
+    import psutil
+
     brief_path = brief_path.resolve()
     brief = load(brief_path)
     episode, revision = brief['id'], canonical(brief)
@@ -105,11 +108,85 @@ def measure(brief_path, profile, python, resume=False):
     return child.returncode
 
 
+def warm(brief_path, profile):
+    episode = Episode(ROOT,load(brief_path))
+    revision = episode.hashes['brief_sha256']
+    base = ROOT/'cache/production_queue'
+    name = f'p6_warm_{profile}_{revision[:20]}'
+    with exclusive(base):
+        saved = [load(path) for path in base.glob(name+'*.measurement.json')]
+        require(not any(row.get('exact_reuse') is True for row in saved),
+                'Preserve the existing warm measurement for this revision and profile')
+        attempt = 1
+        while True:
+            label = name if attempt==1 else f'{name}_{attempt:03d}'
+            evidence = base/(label+'.measurement.json')
+            log = base/(label+'.log')
+            if not evidence.exists() and not log.exists():
+                break
+            attempt += 1
+        Production(ROOT,base).preflight(dict(episode_id=episode.brief['id'],brief_sha256=revision))
+        with episode_lock(episode.dir):
+            episode.require_story(quality_required=True)
+            if profile=='final':
+                require(reviewed_status(episode,episode.status(quality_required=True))['next']=='ready_for_local_export',
+                        'Warm final measurement requires an existing exact owner-approved final')
+            candidate = episode.candidate(profile)
+            require(candidate==current_candidate(ROOT,episode.story,profile), 'Current renderer candidate differs')
+            manifest_path = verified(ROOT,candidate['manifest'])
+            manifest = load(manifest_path)
+            require(load(manifest_path.parent.parent/'latest.json')['manifest']==candidate['manifest'],
+                    'The renderer latest pointer differs from the exact candidate')
+            journal = load(ROOT/'cache/v75/runs'/episode.story['id']/candidate['production_sha256']/profile/'run.json')
+            _, runtime, node = preflight(ROOT,profile)
+            require(manifest['runtime']==runtime_identity(runtime,node,ROOT,profile)
+                    and journal['stages']['voice']['inputs']['model']==voice_identity(episode.story),
+                    'Renderer or narration runtime changed since the exact candidate')
+            for label, stage in journal['stages'].items():
+                if label=='qc':
+                    continue
+                inputs = stage['inputs']
+                if 'code' in inputs:
+                    require(signatures(inputs['code'])==inputs['code'],f'{label} dependencies changed')
+                if 'packages' in inputs:
+                    require(all(version(package)==saved for package,saved in inputs['packages'].items()),
+                            f'{label} packages changed')
+                asset = Asset(ROOT/'cache/v75/assets',stage['stage'],inputs,stage['names'])
+                require(inspect_asset(asset)[0]=='ready' and load(asset.folder/'ready.json')==stage['manifest'],
+                        f'{label} must reuse the recorded cache generation')
+            started = time.monotonic()
+            with log.open('xb') as stream:
+                result = subprocess.run([sys.executable,'-B',str(ROOT/'engine/render_v74.py'),str(episode.story_path),
+                                         '--'+profile,'--resume','--root',str(ROOT)],cwd=ROOT,stdout=stream,
+                                        stderr=subprocess.STDOUT)
+            elapsed = round(time.monotonic()-started,3)
+            lines = [line for line in log.read_text(encoding='utf8',errors='replace').splitlines() if line.startswith('STAGE ')]
+            stages = {line.split(': ',1)[0][6:] for line in lines if line.endswith(': reused')}
+            matched = (result.returncode==0 and len(lines)==len(stages) and stages==journal['stages'].keys() and
+                       current_candidate(ROOT,episode.story,profile)==candidate)
+            report = dict(schema=1,episode_id=episode.brief['id'],brief_sha256=revision,profile=profile,cache_mode='warm',
+                          attempt=attempt,elapsed_s=elapsed,stage_seconds={},peak_ram_mib=None,peak_gpu_c=None,peak_vram_mib=None,
+                          energy_wh=None,review_s=None,outcome=candidate['qc_status'] if matched else 'failed',
+                          exact_reuse=matched,media_sha256=candidate['media']['sha256'],manifest_sha256=candidate['manifest']['sha256'],
+                          measured_at_utc=stamp(datetime.now(timezone.utc)),log=log.name,reused_stages=sorted(stages))
+            save(evidence,report)
+            print(json.dumps(report),flush=True)
+            return 0 if matched else 3
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('brief', type=Path)
     parser.add_argument('--profile', choices=('preview','final'), default='preview')
-    parser.add_argument('--python', type=Path, required=True, help='Installed voiceover interpreter for the guarded queue')
-    parser.add_argument('--resume', action='store_true', help='Resume the matching isolated queue after reconciliation')
+    parser.add_argument('--python', type=Path, default=Path(sys.executable), help='Installed voiceover interpreter for the guarded queue')
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--resume', action='store_true', help='Resume the matching isolated queue after reconciliation')
+    modes.add_argument('--warm', action='store_true', help='Measure guarded reuse of an existing exact candidate with voiceover Python')
     options = parser.parse_args()
-    sys.exit(measure(options.brief, options.profile, options.python.resolve(), options.resume))
+    try:
+        result = warm(options.brief,options.profile) if options.warm else measure(
+            options.brief,options.profile,options.python.resolve(),options.resume)
+    except (ValueError,RuntimeError,OSError,KeyError,subprocess.SubprocessError) as error:
+        print('BENCHMARK_STOP:',error,file=sys.stderr)
+        result = 2
+    sys.exit(result)

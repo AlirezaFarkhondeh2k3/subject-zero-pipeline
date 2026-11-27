@@ -1,5 +1,6 @@
 """Summarize real queue observations and evaluate a matched sustained trial."""
 from collections import defaultdict
+from contextlib import closing
 from math import ceil, floor, isfinite
 import sqlite3
 
@@ -17,18 +18,23 @@ def history(root):
     for path in (base/'phase3_live.sqlite3', base/'phase3_finals.sqlite3', *sorted(base.glob('p6_measure_*.sqlite3'))):
         if not path.exists():
             continue
-        with sqlite3.connect(path.resolve().as_uri()+'?mode=ro', uri=True) as db:
+        with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro', uri=True)) as db:
             db.row_factory = sqlite3.Row
             rows = db.execute('''SELECT j.episode_id,j.brief_sha256,j.state,a.stage,a.attempt_no,a.result,a.elapsed_s
                              FROM jobs j LEFT JOIN attempts a ON j.id=a.job_id ORDER BY j.id,a.attempt_no''')
             result.extend(dict(row, database=path.name) for row in rows)
     observations = [load(path) for path in sorted(base.glob('p6_measure_*.measurement.json'))]
+    warm = [load(path) for path in sorted(base.glob('p6_warm_*.measurement.json'))]
     counted = {profile: len({row['brief_sha256'] for row in result if row['stage']=='run_'+profile and
                             row['result']=='waiting_review' and row['elapsed_s'] is not None})
                for profile in ('preview','final')}
+    warmed = {profile: len({row['brief_sha256'] for row in warm if row['profile']==profile and
+                           row['exact_reuse'] is True and row['elapsed_s'] is not None})
+              for profile in ('preview','final')}
     local_approved = len({row['brief_sha256'] for row in result if row['database']=='phase3_finals.sqlite3' and row['state']=='ready'})
     return dict(preview_timed=counted['preview'], final_timed=counted['final'], approved_final_history=local_approved,
-                attempts=result, controlled_measurements=observations,
+                warm_preview_timed=warmed['preview'], warm_final_timed=warmed['final'],
+                attempts=result, controlled_measurements=observations, warm_measurements=warm,
                 accepted_capacity=None, state='sustained_matched_trial_pending')
 
 
