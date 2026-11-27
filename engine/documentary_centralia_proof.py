@@ -27,7 +27,7 @@ CAPTIONS = TREATMENT.with_name('landscape_captions.mjs')
 SIZE = f'{PREVIEW[0]}x{PREVIEW[1]}'
 
 
-def inputs(node):
+def inputs(node, cinematic=False):
     brief = read(BRIEF)
     if brief['opening_sequence'][0]['narration'] != brief['opening']:
         raise ValueError('Opening draft and proof narration differ')
@@ -57,14 +57,23 @@ def inputs(node):
     report = dict(brief=file_entry(BRIEF, ROOT), source=brief['sources']['chronology'], clock='synthetic',
                   audio='silent', fps=FPS, size=SIZE, frames=frames,
                   reveal_frame=data['shots'][1]['start_frame'], caption_count=len(cues))
+    if cinematic:
+        onsets = {norm(word['text']): math.ceil(word['a'] * FPS) for cue in cues for word in cue['words']}
+        marks = dict(reveal=report['reveal_frame'], below=onsets['in'], **{'return': onsets['road']},
+                     homes=onsets['could'], end=frames - 1)
+        anchors = [0, *marks.values()]
+        if any(b - a < FPS for a, b in zip(anchors, anchors[1:])):
+            raise ValueError('Cinematic opening needs distinct road, mine and return beats')
+        data['centraliaMotion'] = marks
+        report.update(treatment='cinematic', motion_frames=marks)
     return story, data, captions_srt(cues), report
 
 
-def render():
+def render(cinematic=False):
     require_owned_worker()
     source, bench, node = preflight(ROOT, 'preview')
-    story, data, srt, report = inputs(node)
-    run = Run(ROOT, story, 'centralia-road-preview')
+    story, data, srt, report = inputs(node, cinematic)
+    run = Run(ROOT, story, 'centralia-cinematic-preview' if cinematic else 'centralia-road-preview')
     key = dict(data=canonical(data), report=report, runtime=runtime_identity(bench, node, ROOT, 'preview'),
                code=signatures((Path(__file__).name, TREATMENT.name, CAPTIONS.name, 'landscape_comparison.py')),
                picture_code=picture_code_identity(), art=hashes(source, ('toon.js', 'chars.js')))
@@ -96,22 +105,26 @@ def main():
     mode.add_argument('--check', action='store_true')
     mode.add_argument('--render', action='store_true')
     mode.add_argument('--_worker', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--cinematic', action='store_true', help='Use the revised moving-camera treatment')
     args = parser.parse_args()
     try:
         if args.check:
             node = node_path(ROOT)
-            story, data, _, report = inputs(node)
+            story, data, _, report = inputs(node, args.cinematic)
             subprocess.run([node, '--input-type=module', '--check'], input=landscape_script(film_js(data, [], story)),
                            encoding='utf8', check=True)
             subprocess.run([node, '--check', str(TREATMENT)], check=True)
             print(json.dumps(report, indent=2))
         elif args._worker:
-            render()
+            render(args.cinematic)
         else:
             with exclusive(ROOT / 'cache/v74'):
                 check_media_host()
                 preflight(ROOT, 'preview')
-                return guarded_run([sys.executable, '-B', str(Path(__file__).resolve()), '--_worker'], ROOT)
+                invocation = [sys.executable, '-B', str(Path(__file__).resolve()), '--_worker']
+                if args.cinematic:
+                    invocation.append('--cinematic')
+                return guarded_run(invocation, ROOT)
     except (Deferred, OSError, RuntimeError, ValueError, SafetyStop, subprocess.SubprocessError) as exc:
         print(f'Centralia proof stopped: {exc}', file=sys.stderr)
         return 1

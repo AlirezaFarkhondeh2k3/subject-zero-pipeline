@@ -75,7 +75,7 @@ function surface(ctx, clock) {
     ctx.restore();
 }
 
-function underground(ctx, amount, time) {
+function underground(ctx, amount, time, showLabel) {
     ctx.save();
     ctx.globalAlpha = amount;
     const lower = ROAD.map(([x, y]) => [x, y + 32]);
@@ -97,9 +97,47 @@ function underground(ctx, amount, time) {
     line(ctx, [[800, 797], [884, 791], [970, 808], [1030, 806]], '#d7874e', 18);
     ctx.shadowBlur = 0;
     ctx.globalAlpha = amount;
-    line(ctx, [[1032, 802], [1117, 871], [1270, 871]], '#b99871', 3);
-    label(ctx, 'MINE FIRE', 1284, 882, 37, '#f7c184');
+    if (showLabel) {
+        line(ctx, [[1032, 802], [1117, 871], [1270, 871]], '#b99871', 3);
+        label(ctx, 'MINE FIRE', 1284, 882, 37, '#f7c184');
+    }
     ctx.restore();
+}
+
+export function cameraAt(frame, marks) {
+    const anchors = [
+        [0, 866, 491, 1.17],
+        [marks.reveal, 936, 534, 1.27],
+        [marks.below, 960, 680, 1.40],
+        [marks.return, 1040, 675, 1.41],
+        [marks.homes, 1080, 508, 1.29],
+        [marks.end, 1125, 485, 1.25],
+    ];
+    const next = anchors.findIndex(([at]) => frame < at);
+    if (next < 0) return anchors.at(-1).slice(1);
+    const [start, ...from] = anchors[next - 1];
+    const [end, ...to] = anchors[next];
+    const p = ease((frame - start) / (end - start));
+    return from.map((value, i) => value + (to[i] - value) * p);
+}
+
+function foreground(ctx, cameraX, alpha) {
+    ctx.save();
+    ctx.globalAlpha = alpha * .76;
+    ctx.translate((cameraX - 960) * -.24, 0);
+    for (const [x, height] of [[360, 74], [392, 108], [427, 66], [1530, 89], [1570, 113]]) {
+        line(ctx, [[x, 681], [x - 20, 681 - height]], '#16282a', 8);
+        line(ctx, [[x - 9, 681 - height * .5], [x + 12, 664 - height * .57]], '#243434', 5);
+    }
+    ctx.restore();
+}
+
+function vignette(ctx, canvas) {
+    const edge = ctx.createRadialGradient(960, 545, 290, 960, 545, 1120);
+    edge.addColorStop(0, '#090e1300');
+    edge.addColorStop(1, '#080d18ac');
+    ctx.fillStyle = edge;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
 }
 
 export function installTreatment(canvas, data) {
@@ -108,12 +146,30 @@ export function installTreatment(canvas, data) {
     window.render = time => {
         const frame = Math.max(0, Math.min(data.duration_frames - 1, Math.round(time * data.fps)));
         const clock = frame / data.fps;
-        const amount = frame < cut ? 0 : ease((frame - cut) / 29);
+        const moves = data.centraliaMotion;
+        const view = moves ? cameraAt(frame, moves) : null;
+        const ending = moves ? ease((frame - moves.return) / (moves.homes - moves.return)) : 0;
+        const amount = ease((frame - cut) / 29) * (1 - ending);
         ctx.save();
+        if (view) {
+            const [x, y, zoom] = view;
+            ctx.fillStyle = '#15212a';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.save();
+            ctx.translate(canvas.width / 2, canvas.height / 2);
+            ctx.scale(zoom, zoom);
+            ctx.translate(-x, -y);
+        }
         surface(ctx, clock);
-        if (amount > 0) underground(ctx, amount, clock);
+        if (amount > 0) underground(ctx, amount, clock, !view || amount > .58);
+        if (view) {
+            foreground(ctx, view[0], 1 - amount);
+            ctx.restore();
+            vignette(ctx, canvas);
+        }
         label(ctx, 'CENTRALIA, PENNSYLVANIA', 112, 101, 51);
-        label(ctx, frame < cut ? 'STYLIZED RECONSTRUCTION' : 'ILLUSTRATIVE MINE CUTAWAY', 116, 147, 29, '#d5ddcc');
+        label(ctx, amount > .02 || (!moves && frame >= cut) ? 'ILLUSTRATIVE MINE CUTAWAY' : 'STYLIZED RECONSTRUCTION',
+            116, 147, 29, '#d5ddcc');
         const cue = data.centraliaCues.find(c => frame >= c.start_frame && frame < c.end_frame);
         if (cue) paintCaption(ctx, cue, frame, canvas.width);
         ctx.restore();
