@@ -198,8 +198,9 @@ class ReleaseLedger:
     def status(self):
         inventory = self.db.execute('''SELECT count(*) FROM inventory i WHERE NOT EXISTS
             (SELECT 1 FROM slots s WHERE s.report_sha256=i.report_sha256 AND s.state='published')''').fetchone()[0]
-        ready = self.db.execute('''SELECT count(*) FROM inventory i JOIN slots s ON i.report_sha256=s.report_sha256
-            WHERE i.video_id IS NOT NULL AND s.state IN ('approved','submitting','scheduled')
+        ready = self.db.execute('''SELECT count(*) FROM inventory i WHERE i.video_id IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM slots s WHERE s.report_sha256=i.report_sha256 AND s.state IN
+                ('published','held','cancel_requested','cancelling'))
             AND EXISTS (SELECT 1 FROM delivery d WHERE d.report_sha256=i.report_sha256 AND d.action='package' AND d.state='verified')''').fetchone()[0]
         slots = [dict(row) for row in self.db.execute('SELECT * FROM slots ORDER BY at_utc')]
         published = [row for row in slots if row['state']=='published']
@@ -207,6 +208,7 @@ class ReleaseLedger:
                       for row in published)
         return dict(channel_id=CHANNEL_ID, paused=self.paused(), current_daily_limit=PILOT_LIMIT, target_daily=DAILY_TARGET,
                     approved_local_inventory=inventory, publish_ready_inventory=ready, inventory_target=INVENTORY_TARGET,
+                    local_inventory_to_target=max(0,INVENTORY_TARGET-inventory),
                     to_target=max(0,INVENTORY_TARGET-ready),
                     approvals=[dict(row) for row in self.db.execute('SELECT local_date,digest,reviewer,reviewed_at FROM batches')],
                     slots=slots, unfilled=sum(row['state']=='unfilled' for row in slots), published_on_time=on_time,

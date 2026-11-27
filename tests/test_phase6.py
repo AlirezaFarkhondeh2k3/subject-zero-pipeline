@@ -9,7 +9,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'engine'))
 from phase6_capacity import evaluate
-from phase6_delivery import FORCE_SSL, UPLOAD, YouTubeSchedule, deliver_package, plan, schedule_payload
+from phase6_delivery import FORCE_SSL, UPLOAD, YouTubeSchedule, deliver_package, plan, schedule_payload, verified_package
 from phase6_schedule import CHANNEL_ID, ReleaseLedger, local_time
 from v74_media import canonical, file_entry
 from youtube_api import APIError, Response
@@ -198,6 +198,26 @@ class OfflinePhase6(unittest.TestCase):
         self.assertEqual(self.ledger.reconcile_cancel(1,backend,lambda:NOW,remote_authorized=True),'cancelling')
         self.assertEqual(self.ledger.reconcile_cancel(1,backend,lambda:NOW,remote_authorized=True),'cancelled')
         self.assertEqual(backend.writes,2)
+        self.assertEqual(self.ledger.status()['publish_ready_inventory'],1)
+
+    def test_externally_created_caption_cannot_be_claimed_on_retry(self):
+        self.approved()
+        config = plan(json.loads((self.root/'package.json').read_text()),RELEASE)
+        self.api.track = dict(id='manualTrack',snippet=dict(videoId=VIDEO,language='en',
+                              name=config['caption_track']['name'],status='serving',isDraft=False))
+        for _ in range(2):
+            with self.assertRaisesRegex(APIError,'preexisting_caption'):
+                deliver_package(self.root,self.ledger,1,self.api,{FORCE_SSL},remote_authorized=True)
+        self.assertEqual(len(self.api.calls),2)
+        self.assertFalse(self.ledger.delivery_verified(REPORT))
+
+    def test_verification_requires_exact_package_and_artifact_bytes(self):
+        self.assertEqual(verified_package(self.root,self.record)['report_sha256'],REPORT)
+        with self.assertRaisesRegex(ValueError,'Approved delivery package changed'):
+            verified_package(self.root,{**self.record,'media_sha256':'0'*64})
+        (self.root/'caption.srt').write_text('changed',encoding='utf-8')
+        with self.assertRaisesRegex(ValueError,'changed'):
+            verified_package(self.root,self.record)
 
     def test_delivery_approval_oauth_pause_and_wire_format(self):
         with self.assertRaisesRegex(APIError,'disabled_or_paused'):
@@ -283,6 +303,12 @@ class OfflinePhase6(unittest.TestCase):
         self.assertTrue(complete['meets_five'])
         extra = {**rows[0],'attempt':2,'outcome':'failed','elapsed_s':12_000}
         self.assertEqual(evaluate(rows+[extra],revisions,360,30)['accepted_capacity'],1)
+        prior = {**extra,'brief_sha256':'f'*64,'stage_seconds':{'picture:beat_1':12},'peak_ram_mib':30}
+        measured = evaluate(rows+[prior],revisions,360,30,prior_revisions={'f'*64:revisions[0]})
+        self.assertEqual(measured['revised_attempts'],1)
+        self.assertEqual(measured['accepted_capacity'],1)
+        self.assertEqual(measured['stage_summary']['preview_cold:picture:beat_1']['p95_seconds'],12)
+        self.assertEqual(measured['resource_maxima']['peak_ram_mib'],30)
 
 
 if __name__=='__main__':

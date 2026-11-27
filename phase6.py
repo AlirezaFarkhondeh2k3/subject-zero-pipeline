@@ -11,11 +11,12 @@ import sys
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0,str(ROOT/'engine'))
 from phase6_capacity import evaluate, history
-from phase6_delivery import plan
+from phase6_delivery import plan, verified_package
 from phase6_schedule import CHANNEL_ID, ReleaseLedger, need
 from v4_cache import digest
 from v74_contract import load
 from v74_media import canonical
+from v75_qc import safe_path
 from v76_production import verified
 from youtube_oauth import user_data_dir
 from youtube_skills import context
@@ -57,6 +58,38 @@ def private_trial_state():
         return dict(row)
 
 
+def verify_release(ledger, brief, manifest):
+    episode, approval, binding = context(brief, manifest, required=True)
+    row = ledger.db.execute('SELECT * FROM inventory WHERE report_sha256=?',(approval['report_sha256'],)).fetchone()
+    need(row is not None, 'Prepare the exact approved report before verifying its package')
+    record = json.loads(row['record'])
+    release = approval['report']
+    expected = dict(episode_id=episode.brief['id'], channel_id=CHANNEL_ID, brief_sha256=binding['brief_sha256'],
+                    report_sha256=approval['report_sha256'], media_sha256=release['final_media_sha256'],
+                    release_sha256=release['release_sha256'],
+                    disclosure_required=approval['intake']['synthetic_disclosure']['decision']=='required',
+                    package_sha256=row['package_sha256'])
+    need(all(record.get(k)==v for k,v in expected.items()), 'Package binding differs from the approved release')
+    delivery = verified_package(ROOT,record)
+    need(delivery['caption_track']['artifact']['sha256']==release['captions']['sha256'],
+         'Package caption track differs from the approved SRT')
+    stages = {}
+    expected_skills = {'release':{'yt-package','yt-seo'},'production-qc':{'yt-edit'}}
+    for ref in record['routes']:
+        path = safe_path(ROOT,ref['path'])
+        need(digest(path)==ref['sha256'], 'Saved production route changed')
+        report = load(path)
+        need(report['binding']==binding and report['stage'] in expected_skills,
+             'Production route differs from the exact release')
+        active = {item['skill']:item['state'] for item in report['results'] if item['state'] in
+                  ('advisory','editorial_handoff')}
+        need(set(active)==expected_skills[report['stage']] and report['stage'] not in stages,
+             'Production route is incomplete or duplicated')
+        stages[report['stage']] = active
+    need(stages.keys()==expected_skills.keys(), 'Release and production QC routes are required')
+    return dict(state='verified_local_package',inventory=record,routes=stages,delivery=delivery,private_video_id=row['video_id'])
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     cmds = parser.add_subparsers(dest='action',required=True)
@@ -66,6 +99,8 @@ def main(argv=None):
     add = cmds.add_parser('prepare-release')
     add.add_argument('brief',type=Path); add.add_argument('--manifest',type=Path)
     add.add_argument('--thumbnail',action='store_true'); add.add_argument('--thumbnail-at',type=float)
+    verify = cmds.add_parser('verify-package')
+    verify.add_argument('brief',type=Path); verify.add_argument('--manifest',type=Path)
     draft = cmds.add_parser('draft-batch'); draft.add_argument('input',type=Path)
     approve = cmds.add_parser('approve-batch'); approve.add_argument('--date',required=True)
     approve.add_argument('--batch-sha256',required=True); approve.add_argument('--reviewer',required=True)
@@ -83,6 +118,8 @@ def main(argv=None):
             ledger = ReleaseLedger(db)
             if args.action=='prepare-release':
                 result = prepare(ledger,args.brief,args.manifest,args.thumbnail,args.thumbnail_at)
+            elif args.action=='verify-package':
+                result = verify_release(ledger,args.brief,args.manifest)
             elif args.action=='draft-batch':
                 result = ledger.store_draft(load(args.input),now)
             elif args.action=='capacity':
@@ -93,7 +130,10 @@ def main(argv=None):
                     episode_id in releases and releases[episode_id]['report_sha256']==report
                     for episode_id,report in data['approvals'].items()), 'Trial revisions must match verified release reports')
                 approved = [releases[episode_id]['brief_sha256'] for episode_id in data['approvals']]
-                result = evaluate(data['attempts'],approved,data['serial_minutes'],data['review_minutes'])
+                prior = {row['brief_sha256']: releases[row['episode_id']]['brief_sha256']
+                         for row in history(ROOT)['attempts'] if row['episode_id'] in data['approvals']}
+                result = evaluate(data['attempts'],approved,data['serial_minutes'],data['review_minutes'],
+                                  prior_revisions=prior)
             else:
                 if args.action=='pause':
                     ledger.pause()

@@ -41,6 +41,17 @@ def plan(package, release_sha256, disclosure_required=True):
                               call_counts=calls, excludes_retries_and_processing_polls=True))
 
 
+def verified_package(root, record):
+    package = load(safe_path(root, record['package_path']))
+    need(canonical(package)==record['package_sha256'] and package['report_sha256']==record['report_sha256'] and
+         package['final_media_sha256']==record['media_sha256'], 'Approved delivery package changed')
+    config = plan(package, record['release_sha256'], record['disclosure_required'])
+    for entry in (config['caption_track']['artifact'],config['thumbnail']):
+        if entry:
+            verified(root,entry)
+    return config
+
+
 def private_video(api, video_id):
     if not isinstance(video_id,str) or not VIDEO_ID.fullmatch(video_id):
         raise APIError('invalid_private_video_id')
@@ -254,15 +265,9 @@ def deliver_package(root, ledger, slot_id, api, scopes, *, remote_authorized=Fal
     need(canonical(draft)==current['digest'] and any(s['release'] and s['release']['report_sha256']==report and
          s['release']['package_sha256']==record['package_sha256'] for s in draft['slots']),
          'Delivery package does not match the exact daily approval')
-    package = load(safe_path(root, record['package_path']))
-    need(canonical(package)==record['package_sha256'] and package['report_sha256']==report and
-         package['final_media_sha256']==record['media_sha256'], 'Approved delivery package changed')
-    config = plan(package, record['release_sha256'], record['disclosure_required'])
+    config = verified_package(root,record)
     for action in config['actions']:
         allow(action,scopes,True,remote_authorized)
-    for entry in (config['caption_track']['artifact'],config['thumbnail']):
-        if entry:
-            verified(root,entry)
 
     def guard():
         state = db.execute('SELECT state FROM slots WHERE id=?',(slot_id,)).fetchone()
