@@ -34,6 +34,19 @@ class MemoryStatus(ctypes.Structure):
                 ('remaining', ctypes.c_uint64 * 5)]
 
 
+def check_media_host():
+    power = (ctypes.c_ubyte * 12)()
+    if not ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(power)) or power[0] != 1:
+        raise Deferred('AC power could not be verified')
+    memory = MemoryStatus()
+    memory.size = ctypes.sizeof(memory)
+    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(memory)) or memory.available_physical < 2 * 1024**3:
+        raise Deferred('At least 2 GiB of available physical memory is required for queue dispatch')
+    tasks = subprocess.check_output(['tasklist.exe', '/FO', 'CSV', '/NH'], text=True, errors='replace', timeout=10)
+    if any(row and row[0].lower().startswith(('ffmpeg', 'ollama', 'llama-server', 'comfy')) for row in csv.reader(tasks.splitlines())):
+        raise Deferred('An existing media or model process is active')
+
+
 def stamp(instant):
     return instant.astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 
@@ -288,16 +301,7 @@ class Production:
 
     def preflight(self, job):
         self.check_ownership(job)
-        power = (ctypes.c_ubyte * 12)()
-        if not ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(power)) or power[0] != 1:
-            raise Deferred('AC power could not be verified')
-        memory = MemoryStatus()
-        memory.size = ctypes.sizeof(memory)
-        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(memory)) or memory.available_physical < 2 * 1024**3:
-            raise Deferred('At least 2 GiB of available physical memory is required for queue dispatch')
-        tasks = subprocess.check_output(['tasklist.exe', '/FO', 'CSV', '/NH'], text=True, errors='replace', timeout=10)
-        if any(row and row[0].lower().startswith(('ffmpeg', 'ollama', 'llama-server', 'comfy')) for row in csv.reader(tasks.splitlines())):
-            raise Deferred('An existing media or model process is active')
+        check_media_host()
         try:
             Telemetry().preflight()
         except SafetyStop as exc:
