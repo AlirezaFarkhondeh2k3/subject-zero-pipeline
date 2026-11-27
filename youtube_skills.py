@@ -12,7 +12,7 @@ from release_qc import verified_publish_manifest
 from v74_contract import load
 from v76_production import Episode
 from yt_local_package import package
-from yt_skill_router import Checkout, ROUTES, check, record_contribution, route
+from yt_skill_router import Checkout, ROUTES, check, record_contribution, record_creative, route
 
 
 def context(brief, manifest, required=False):
@@ -52,10 +52,19 @@ def main(argv=None):
     record.add_argument('--skill', choices=sorted({name for stage in ROUTES.values() for name in stage}), required=True)
     record.add_argument('--artifact', type=Path, required=True)
     record.add_argument('--reviewer', required=True)
+    creative = commands.add_parser('record-creative', help='Verify and save GPT/Codex decisions on an unapproved draft')
+    creative.add_argument('--repo', type=Path, default=ROOT/'tools/youtube-agent-skill')
+    creative.add_argument('--brief', type=Path, required=True)
+    creative.add_argument('--review', type=Path, required=True)
+    creative.add_argument('--route', type=Path, action='append', required=True)
+    creative.add_argument('--out', type=Path, required=True)
     args = parser.parse_args(argv)
     try:
         if args.action == 'record':
             result = record_contribution(ROOT, args.route, args.skill, args.artifact, args.reviewer)
+        elif args.action == 'record-creative':
+            episode, _, _ = context(args.brief, None)
+            result = record_creative(ROOT, Checkout(args.repo), episode, args.review, args.route, args.out)
         else:
             checkout = Checkout(args.repo)
             episode, approval, binding = context(args.brief, args.manifest, required=args.action=='package')

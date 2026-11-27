@@ -1,5 +1,5 @@
 """Select pinned YouTube editorial guidance and run the reviewed local utilities."""
-from datetime import datetime
+from datetime import date, datetime
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -19,7 +19,9 @@ from v76_retention import import_retention, metadata
 
 ROUTES = {
     'idea-batch': {'yt-viral': ('research',), 'yt-plan': ('planning',)},
+    'topic-research': {'yt-viral': ('source_notes',)},
     'story': {'yt-script': ('hooks',)},
+    'creative-story': {'yt-script': ('hooks',), 'yt-retention': ('retention_plan',)},
     'release': {'yt-package': ('title_pairs',), 'yt-seo': ('release_brief',)},
     'production-qc': {'yt-edit': ('transcript',)},
     'analytics': {'yt-retention': ('retention', 'retention_options'), 'yt-audit': ('channel_snapshot',),
@@ -168,7 +170,25 @@ def route(root, checkout, stage, inputs, *, episode=None, binding=None):
         immutable_text(guide_path, guide.decode('utf-8-sig').replace('\r\n', '\n'))
         base = dict(skill=name, guide_sha256=guide_sha, guide=str(guide_path), inputs=used)
         try:
-            if name == 'yt-retention':
+            if stage == 'topic-research':
+                sources = load(inputs['source_notes'])
+                check(isinstance(sources, dict) and isinstance(sources.get('observations'), list)
+                      and sources['observations'] and isinstance(sources.get('ranking_status'), str)
+                      and sources['ranking_status'].strip(), 'Supply public source notes and an explicit ranking status')
+                date.fromisoformat(sources['observed_on'])
+                for row in sources['observations']:
+                    url = urlsplit(row['url'])
+                    check(url.scheme == 'https' and url.hostname and not (url.username or url.password)
+                          and isinstance(row['observation'], str) and row['observation'].strip(),
+                          'Each source needs a public HTTPS URL and an observed fact')
+                results.append(dict(**base, state='editorial_handoff', ai_used=False))
+            elif stage == 'creative-story' and name == 'yt-retention':
+                plan = load(inputs['retention_plan'])
+                check(isinstance(plan, dict) and all(isinstance(plan.get(key), str) and plan[key].strip()
+                      for key in ('opening', 'hypothesis', 'measurement')),
+                      'Supply an opening, hypothesis and future measurement plan')
+                results.append(dict(**base, state='editorial_handoff', ai_used=False))
+            elif name == 'yt-retention':
                 check(episode is not None, 'Retention routing requires the exact episode brief')
                 options = load(inputs['retention_options'])
                 check(isinstance(options, dict) and options.get('axis') in ('seconds', 'percent') and
@@ -179,7 +199,8 @@ def route(root, checkout, stage, inputs, *, episode=None, binding=None):
                 report = import_retention(episode, inputs['retention'], options['axis'], options['unit'],
                     options['fixture'], metadata(**options.get('metadata', {})), position_column=options.get('position_column'),
                     retention_column=options.get('retention_column'))
-                results.append(dict(**base, state='advisory', output=report['path'], ai_used=False))
+                results.append(dict(**base, state='advisory', output=report['path'],
+                                    output_sha256=digest(Path(report['path'])), ai_used=False))
             elif name in FILES or name in ('yt-script', 'yt-plan'):
                 source = inputs[needed[0]]
                 key = canonical(dict(pin=SCORER_COMMIT, guide=guide_sha, skill=name, suffix=source.suffix.lower(),
@@ -224,3 +245,87 @@ def record_contribution(root, route_path, skill, artifact, reviewer):
     path = cache/'contributions'/binding['brief_sha256']/(canonical(evidence)+'.json')
     immutable(path, evidence)
     return dict(contribution=evidence, path=str(path))
+
+
+def record_creative(root, checkout, episode, review_path, route_paths, out):
+    """Bind GPT/Codex editorial decisions to exact authored fields and routed evidence."""
+    review = load(review_path)
+    decisions = review.get('decisions')
+    check(review.get('author') in ('GPT', 'Codex') and isinstance(decisions, list) and decisions,
+          'Record a GPT or Codex author and at least one concrete editorial decision')
+    binding = dict(episode_id=episode.brief['id'], brief_sha256=episode.hashes['brief_sha256'])
+    cache = root/'cache/youtube_skills'
+    available = {}
+    for path in route_paths:
+        report = load(path)
+        stage = report['stage']
+        route_binding = report['binding']
+        scope = route_binding['brief_sha256'] if route_binding else 'batches'
+        prior_analytics = stage == 'analytics' and route_binding is not None
+        check((route_binding == binding or prior_analytics
+               or (route_binding is None and stage in ('topic-research', 'idea-batch')))
+              and (scope == 'batches' or re.fullmatch(r'[0-9a-f]{64}', scope))
+              and path.resolve() == cache/'routes'/scope/(canonical(report)+'.json')
+              and report['pin'] == SCORER_COMMIT and report['tree'] == SCORER_TREE,
+              'Use a verified local route for this exact draft or a reusable research or idea batch')
+        for item in report['results']:
+            if item['state'] not in ('advisory', 'editorial_handoff') or (
+                    prior_analytics and item['skill'] != 'yt-retention'):
+                continue
+            key = (stage, item['skill'])
+            check(key not in available, 'Choose one routed result per stage and skill')
+            available[key] = (item, route_binding)
+
+    contributions = []
+    for decision in decisions:
+        stage, skill, pointer = (decision[key] for key in ('stage', 'skill', 'field'))
+        guidance, effect = decision['guidance'], decision['effect']
+        source = available.get((stage, skill))
+        check(source is not None and all(isinstance(text, str) and text.strip() for text in (guidance, effect))
+              and isinstance(pointer, str) and pointer.startswith('/'),
+              'Each decision needs a routed skill, a brief field, guidance and a concrete effect')
+        item, source_binding = source
+        field = episode.brief
+        for part in pointer[1:].split('/'):
+            part = part.replace('~1', '/').replace('~0', '~')
+            if isinstance(field, list):
+                check(part.isdecimal() and int(part) < len(field), 'Unknown creative decision field')
+                field = field[int(part)]
+            else:
+                check(isinstance(field, dict) and part in field, 'Unknown creative decision field')
+                field = field[part]
+        guide = checkout.blob(f'{skill}/SKILL.md')
+        check(sha256(guide).hexdigest() == item['guide_sha256'], 'Pinned guide evidence changed')
+        inputs = {}
+        for role, entry in item['inputs'].items():
+            path = Path(entry['path'])
+            check(digest(path) == entry['sha256'], f'Routed input changed: {role}')
+            data = load(path) if path.suffix.lower() == '.json' else None
+            if role == 'hooks':
+                check(data == episode.brief['hooks'], 'Routed hooks differ from the exact draft')
+            if role == 'release_brief':
+                check(canonical(data) == binding['brief_sha256'], 'Routed package differs from the exact draft')
+            inputs[role] = canonical(data) if data is not None else entry['sha256']
+        result_sha = None
+        if 'output' in item:
+            path = Path(item['output'])
+            check(digest(path) == item['output_sha256'], 'Routed output changed')
+            saved = load(path)
+            if stage == 'analytics':
+                options = load(Path(item['inputs']['retention_options']['path']))
+                check(options['fixture'] is False and saved.get('data_kind') == 'owner_supplied_observation',
+                      'Synthetic retention cannot support a creative decision')
+                result = saved
+            else:
+                result = saved['result']
+            if 'title_pairs' in inputs:
+                rows = load(Path(item['inputs']['title_pairs']['path']))
+                check(any(row['title'].strip() == episode.publishing['title'] for row in rows),
+                      'The draft title was not routed for lint')
+            result_sha = canonical(result)
+        contributions.append(dict(**decision, field_sha256=canonical(field), guide_sha256=item['guide_sha256'],
+                                  input_sha256=inputs, result_sha256=result_sha, source_binding=source_binding))
+    evidence = dict(schema=1, state='draft_owner_review_required', author=review['author'], binding=binding,
+                    pin=SCORER_COMMIT, tree=SCORER_TREE, review_sha256=canonical(review), contributions=contributions)
+    immutable(out, evidence)
+    return evidence

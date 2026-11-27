@@ -6,8 +6,9 @@ from unittest.mock import patch
 import youtube_skills as cli
 from v4_cache import save
 from v74_contract import load
+from v76_production import Episode
 from yt_local_package import caption_at, metadata_draft, thumbnail_frame, title_candidates
-from yt_skill_router import Checkout, ROUTES, record_contribution, route
+from yt_skill_router import Checkout, ROUTES, record_contribution, record_creative, route
 
 
 class Routes(unittest.TestCase):
@@ -97,6 +98,70 @@ class Routes(unittest.TestCase):
         hooks = self.input('extract_hooks',['That monitor already has your answer.'])
         reroute = route(self.root,self.repo,'shorts-extraction',{'parent_transcript':transcript,'hooks':hooks})
         self.assertEqual([x['state'] for x in reroute['report']['results']],['editorial_handoff','advisory'])
+
+    def test_creative_record_requires_exact_draft_and_unchanged_inputs(self):
+        episode = Episode(self.root, load(cli.ROOT/'stories/fixtures/v76_bunker_key.brief.json'))
+        binding = dict(episode_id=episode.brief['id'], brief_sha256=episode.hashes['brief_sha256'])
+        hooks = self.input('hooks', episode.brief['hooks'])
+        notes = self.input('sources', dict(observed_on='2026-11-27', ranking_status='Fixture without rankings',
+            observations=[dict(url='https://example.com/source', observation='Fixture only')]))
+        plan = self.input('retention-plan', dict(opening='Open on the double',
+            hypothesis='Move the reaction earlier if needed', measurement='Check five-second retention'))
+        topic = route(self.root, self.repo, 'topic-research', {'source_notes':notes})
+        story = route(self.root, self.repo, 'creative-story', {'hooks':hooks, 'retention_plan':plan}, binding=binding)
+        paths = [Path(topic['path']), Path(story['path'])]
+        review = self.input('review', dict(author='Codex', decisions=[
+            dict(stage='topic-research', skill='yt-viral', field='/beats/0/text',
+                 guidance='Check evidence quality', effect='Keep the premise fictional'),
+            dict(stage='creative-story', skill='yt-script', field='/selected_hook',
+                 guidance='Score alternate openings', effect='Use the strongest direct premise'),
+            dict(stage='creative-story', skill='yt-retention', field='/beats/0',
+                 guidance='Measure opening clarity', effect='Open on the double'),
+        ]))
+        out = self.root/'evidence.json'
+        evidence = record_creative(self.root, self.repo, episode, review, paths, out)
+        self.assertEqual(evidence, load(out))
+        self.assertEqual(evidence['binding'], binding)
+        self.assertIsNotNone(evidence['contributions'][1]['result_sha256'])
+        self.assertIsNone(evidence['contributions'][2]['result_sha256'])
+        changed = dict(episode.brief, title='Different draft')
+        with self.assertRaisesRegex(ValueError, 'exact draft'):
+            record_creative(self.root, self.repo, Episode(self.root, changed), review, paths, out)
+        result_path = Path(story['report']['results'][0]['output'])
+        original_result = result_path.read_bytes()
+        save(result_path, {'result': []})
+        with self.assertRaisesRegex(ValueError, 'Routed output changed'):
+            record_creative(self.root, self.repo, episode, review, paths, out)
+        result_path.write_bytes(original_result)
+        save(hooks, ['A changed input'])
+        with self.assertRaisesRegex(ValueError, 'Routed input changed'):
+            record_creative(self.root, self.repo, episode, review, paths, out)
+
+    def test_synthetic_retention_cannot_support_creative_changes(self):
+        episode = Episode(self.root, load(cli.ROOT/'stories/fixtures/v76_bunker_key.brief.json'))
+        prior = dict(episode_id='prior_short', brief_sha256='a'*64)
+        csv = self.root/'retention.csv'
+        csv.write_text('seconds,retention\n0,100\n1,75\n', encoding='utf8')
+        options = self.input('options', dict(axis='seconds', unit='percent', fixture=True))
+        report = self.input('retention', dict(data_kind='synthetic_fixture'))
+        with patch('yt_skill_router.import_retention', return_value={'path':str(report)}):
+            result = route(self.root, self.repo, 'analytics', {'retention':csv,'retention_options':options},
+                           episode=episode, binding=prior)
+        review = self.input('review', dict(author='GPT', decisions=[
+            dict(stage='analytics', skill='yt-retention', field='/beats/0',
+                 guidance='Inspect the first second', effect='Move the reveal earlier'),
+        ]))
+        with self.assertRaisesRegex(ValueError, 'Synthetic retention'):
+            record_creative(self.root, self.repo, episode, review, [Path(result['path'])], self.root/'record.json')
+
+        save(options, dict(axis='seconds', unit='percent', fixture=False))
+        save(report, dict(data_kind='owner_supplied_observation'))
+        with patch('yt_skill_router.import_retention', return_value={'path':str(report)}):
+            result = route(self.root, self.repo, 'analytics', {'retention':csv,'retention_options':options},
+                           episode=episode, binding=prior)
+        evidence = record_creative(self.root, self.repo, episode, review,
+                                   [Path(result['path'])], self.root/'record.json')
+        self.assertEqual(evidence['contributions'][0]['source_binding'], prior)
 
     def test_draft_preserves_credits_and_deduplicates_hashtags(self):
         original = dict(title='The Orange Window',description='Fiction. Credit. #SubjectZero',
