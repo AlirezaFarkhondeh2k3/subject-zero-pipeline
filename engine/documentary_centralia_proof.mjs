@@ -1,5 +1,7 @@
 import {paintCaption} from './landscape_captions.mjs';
 
+export {ease, shape, line, label, surface, underground, foreground, vignette};
+
 const ROAD = [[0, 517], [666, 517], [781, 526], [867, 567], [949, 599], [1028, 578], [1147, 531], [1280, 517], [1920, 517]];
 const SMOKE = '#93aaa5';
 const ease = p => { const x = Math.max(0, Math.min(1, p)); return x * x * (3 - 2 * x); };
@@ -41,7 +43,7 @@ function house(ctx, x, y, width, color) {
     ctx.fillRect(x + width / 2 - 10, y - 56, 20, 56);
 }
 
-function surface(ctx, clock) {
+function surface(ctx, clock, vacant = false) {
     const air = ctx.createLinearGradient(0, 0, 0, 545);
     air.addColorStop(0, '#1c303a');
     air.addColorStop(.84, '#8b9e94');
@@ -53,7 +55,7 @@ function surface(ctx, clock) {
     shape(ctx, [[0, 463], [347, 405], [671, 463], [981, 422], [1275, 461], [1485, 405],
         [1920, 463], [1920, 574], [0, 574]], '#394c46');
     house(ctx, 435, 492, 162, '#536151');
-    house(ctx, 1325, 500, 174, '#63705c');
+    if (!vacant) house(ctx, 1325, 500, 174, '#63705c');
     house(ctx, 1537, 498, 121, '#505f51');
     shape(ctx, [...ROAD, [1920, 1080], [0, 1080]], '#28372f');
     shape(ctx, [...ROAD, ...ROAD.slice().reverse().map(([x, y]) => [x, y + 32])], '#4b5050');
