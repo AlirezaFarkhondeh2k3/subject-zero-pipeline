@@ -285,8 +285,9 @@ export function installTreatment(canvas, data, drawActors) {
         const at = Math.max(shot.start_frame, Math.min(shot.end_frame - 1, Math.round(time * data.fps)));
         const tick = (at - shot.start_frame) / data.fps;
         const scale = Math.max(canvas.width / W, canvas.height / H) * (insert && !portrait ? 1.22 : 1);
+        const center = insert && portrait ? 985 : W / 2;
         ctx.save();
-        ctx.translate((canvas.width - W * scale) / 2, (canvas.height - H * scale) / 2);
+        ctx.translate(canvas.width / 2 - center * scale, (canvas.height - H * scale) / 2);
         ctx.scale(scale, scale);
         ctx.drawImage(plate, 0, 0);
         if (insert) evidence(ctx, toon, data.explanation, at);
@@ -310,12 +311,7 @@ export function installTreatment(canvas, data, drawActors) {
         label(ctx, 'ILLUSTRATIVE RECONSTRUCTION', portrait ? 58 : 98, portrait ? 110 : 72, 29);
         if (layout === 'street') label(ctx, toon.subject, portrait ? 58 : 98, portrait ? 221 : 157, portrait ? 48 : 53);
         const cue = data.hostCues.find(c => at >= c.start_frame && at < c.end_frame);
-        if (cue && portrait) {
-            ctx.save();
-            ctx.translate(0, 1005);
-            ctx.scale(.66, .66);
-            paintCaption(ctx, cue, at, canvas.width / .66);
-            ctx.restore();
-        } else if (cue) paintCaption(ctx, cue, at, canvas.width);
+        if (cue && portrait) paintCaption(ctx, cue, at, canvas.width, {maxWidth: 865, baseline: 1661});
+        else if (cue) paintCaption(ctx, cue, at, canvas.width);
     };
 }
