@@ -94,7 +94,8 @@ def check():
     print(json.dumps(describe(data, cues, trace), indent=2))
 
 
-def prepare_landscape_film(source, directory, data, story, *, size=PREVIEW, treatments=TREATMENTS, actor_layer=False):
+def prepare_landscape_film(source, directory, data, story, *, size=PREVIEW, treatments=TREATMENTS,
+                           actor_layer=False, canvas_size=CANVAS):
     film = prepare_film(source, directory, data, [], story, preview=False)
     main = film / 'main.js'
     main.write_text(landscape_script(main.read_text(encoding='utf-8'), actor_layer=actor_layer), encoding='utf-8')
@@ -103,7 +104,7 @@ def prepare_landscape_film(source, directory, data, story, *, size=PREVIEW, trea
     marker = '<canvas width="1080" height="1920"></canvas>'
     if html.count(marker) != 1:
         raise ValueError('Unexpected production HTML canvas')
-    width, height = CANVAS
+    width, height = canvas_size
     w, h = size
     canvas = f'<canvas width="{width}" height="{height}" style="width:{w}px;height:{h}px"></canvas>'
     page.write_text(html.replace(marker, canvas), encoding='utf-8')

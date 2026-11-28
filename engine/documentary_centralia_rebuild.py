@@ -14,6 +14,8 @@ from documentary_explanation import explanation_clock, validate_explanation
 from documentary_gemini_preview import accepted_stage, join_waves, mix_chapters, whole_clock
 from documentary_prototype import (FPS, PREVIEW, ROOT, chapter_clocks, chapter_story, chapter_text,
                                    synthetic_clock, validate_mux)
+from documentary_toon import (FORMATS as TOON_WINDOWS, PROFILE as TOON_PROFILE, TREATMENT as TOON,
+                              load_toon_brief)
 from landscape_comparison import CANVAS, prepare_landscape_film
 from production_queue import Deferred, check_media_host
 from release_qc import check_captions
@@ -228,6 +230,8 @@ def picture_for_shot(beat, shot, data, cues):
         result['explanation'] = explanation_clock(beat['explanation'], result)
         if direction and beat['layout'] == 'west_evidence' and end - result['explanation']['result'] < 44:
             raise ValueError(f"{shot['id']}: allow time for the wave and its held result")
+    if 'toon' in beat:
+        result['rebuild']['toon'] = beat['toon']
     return result
 
 
@@ -261,7 +265,8 @@ def checked_pictures(clocks):
 
 
 def approved_preview(doc, brief, sha256):
-    path = ROOT / 'cache/v75/runs' / doc['id'] / canonical(doc) / 'rebuild-full/run.json'
+    profile = 'toon-preview' if doc.get('profile') == TOON_PROFILE else 'rebuild-full'
+    path = ROOT / 'cache/v75/runs' / doc['id'] / canonical(doc) / profile / 'run.json'
     journal = read(path)
     if journal['state'] != 'complete':
         raise ValueError('Complete and review the exact full preview before rendering 1080p')
@@ -293,12 +298,15 @@ def opening_jobs(opening, reference):
 
 def render(doc, chapter, prepare_only, brief=BRIEF, final_sha=None, field=False):
     require_owned_worker()
+    toon = doc.get('profile') == TOON_PROFILE
+    portrait = toon and doc['format'] == 'short'
     preview_reference = approved_preview(doc, brief, final_sha) if final_sha else None
     media_profile = 'audio' if prepare_only else 'final' if final_sha else 'preview'
     source, bench, node = preflight(ROOT, media_profile)
-    dimensions = CANVAS if final_sha else PREVIEW
+    canvas = (1080, 1920) if portrait else CANVAS
+    dimensions = canvas if final_sha else (540, 960) if portrait else PREVIEW
     size = f'{dimensions[0]}x{dimensions[1]}'
-    full = chapter is None and not field
+    full = chapter is None and not field and not toon
     opening, parts, opening_mix, opening_manifest = accepted_opening() if full else ([], [], None, None)
     directed = field and doc['profile'] == FIELD_STORY_PROFILE
     field_profile = 'field-story' if directed else (
@@ -306,6 +314,8 @@ def render(doc, chapter, prepare_only, brief=BRIEF, final_sha=None, field=False)
     profile = (field_profile + ('-clock' if prepare_only else '-preview')) if field else (
         'rebuild-clock' if prepare_only else 'rebuild-full-final' if final_sha else (
         'rebuild-full' if full else 'rebuild-' + chapter))
+    if toon:
+        profile = 'toon-' + ('clock' if prepare_only else 'final' if final_sha else 'preview')
     run = Run(ROOT, doc, profile)
     model = voice_identity({})
     clocks = chapter_clocks(doc, run, node, model)
@@ -318,22 +328,29 @@ def render(doc, chapter, prepare_only, brief=BRIEF, final_sha=None, field=False)
         low, high = FIELD_WINDOWS[doc['profile']]
         if not low * FPS <= master['duration_frames'] <= high * FPS:
             raise ValueError(f'Field documentary clock must be between {low} and {high} seconds')
-    evidence = dict(brief=file_entry(brief, ROOT), sources=file_entry(brief if field else SOURCE_LEDGER, ROOT),
+    if toon:
+        low, high = (20, 120) if chapter else TOON_WINDOWS[doc['format']]
+        if not low * FPS <= master['duration_frames'] <= high * FPS:
+            raise ValueError(f'Sci-Fi Toon {doc["format"]} clock must be between {low} and {high} seconds')
+    evidence = dict(brief=file_entry(brief, ROOT), sources=file_entry(brief if field or toon else SOURCE_LEDGER, ROOT),
                     opening=opening_manifest, clock=master, explanations=[p['explanation'] for p in pictures
                     if 'explanation' in p],
                     chapter_clocks=[dict(block=block['id'], timeline=file_entry(path / 'timeline.json', ROOT))
                                     for block, _, path, *_ in clocks])
-    if directed:
+    if directed or toon:
         evidence['direction'] = []
         for picture, shot in zip(pictures, master['shots'], strict=True):
             local = picture['shots'][0]
             offset = shot['start_frame'] - local['start_frame']
-            direction = dict(picture['rebuild']['direction'])
+            direction = (dict(picture['rebuild']['direction']) if directed else
+                         dict(layout=picture['rebuild']['layout'], **picture['rebuild']['toon']))
             if 'move' in direction:
                 move = direction['move']
                 direction['move'] = dict(move, start_frame=move['start_frame'] + offset,
                                          end_frame=move['end_frame'] + offset)
             evidence['direction'].append(dict(direction, shot=shot['id']))
+    if toon:
+        evidence.update(style=TOON_PROFILE, format=doc['format'])
     if prepare_only:
         folder = run.get('timeline', 'clock-report', evidence, ('clock.json',),
                          lambda path: save(path / 'clock.json', evidence))
@@ -350,10 +367,13 @@ def render(doc, chapter, prepare_only, brief=BRIEF, final_sha=None, field=False)
     if directed:
         treatment = FIELD_STORY
         modules = (*modules, FIELD_ART)
+    if toon:
+        treatment = TOON
+        modules = (*SUPPORT, FIELD_ART, TREATMENT.with_name('documentary_explanation.mjs'))
     jobs = [(picture, picture['shots'][0], {},
              RECORD_TREATMENT if field and picture['rebuild']['layout'] in RECORD_SETS else treatment, modules)
             for picture in pictures]
-    if final_sha:
+    if final_sha and not toon:
         jobs = [*opening_jobs(opening, opening_manifest), *jobs]
         parts = []
     for picture, shot, story, treatment, modules in jobs:
@@ -363,7 +383,7 @@ def render(doc, chapter, prepare_only, brief=BRIEF, final_sha=None, field=False)
 
         def build(path):
             film = prepare_landscape_film(source, path / 'film', picture, story, size=dimensions,
-                                          treatments=treatment, actor_layer=True)
+                                          treatments=treatment, actor_layer=True, canvas_size=canvas)
             main = film / 'main.js'
             script = main.read_text(encoding='utf8')
             initial_draw = 'kinoCaption(t);};window.render(0);'
@@ -395,7 +415,7 @@ def render(doc, chapter, prepare_only, brief=BRIEF, final_sha=None, field=False)
     counts = [s['end_frame'] - s['start_frame'] for s in master['shots']]
     trace = dict(shots=[shot for row in opening + clocks for shot in row[-1]['shots']])
     srt, chapter_marks, policy = captions_srt(cues), chapter_text(master), read(POLICY_PATH)
-    media_name = (f"{doc['id']}_preview.mp4" if field else
+    media_name = (f"{doc['id']}_{'final' if final_sha else 'preview'}.mp4" if field or toon else
                   f'centralia_{chapter or "rebuild"}_{"final" if final_sha else "preview"}.mp4')
 
     def assemble(path):
@@ -435,13 +455,17 @@ def main():
     mode.add_argument('--final', metavar='PREVIEW_SHA256', help='Render 1080p from the reviewed full preview')
     parser.add_argument('--brief', type=Path, default=BRIEF)
     parser.add_argument('--field-pilot', action='store_true', help='Use the sourced field documentary treatment')
+    parser.add_argument('--toon', action='store_true', help='Use the shared Sci-Fi Toon production profile')
     parser.add_argument('--chapter')
     parser.add_argument('--_prepare-only', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--_final-sha', help=argparse.SUPPRESS)
     args = parser.parse_args()
     try:
         args.brief = args.brief.resolve()
-        doc = load_field_brief(args.brief) if args.field_pilot else load_brief(args.brief)
+        if args.field_pilot and args.toon:
+            raise ValueError('Select one factual production profile')
+        loader = load_toon_brief if args.toon else load_field_brief if args.field_pilot else load_brief
+        doc = loader(args.brief)
         if args.field_pilot and (args.chapter or args.final or args._final_sha):
             raise ValueError('Field documentaries run as bounded previews')
         if args.chapter and (args.final or args._final_sha):
@@ -453,18 +477,18 @@ def main():
             doc = dict(doc, chapters=blocks)
         if args.check:
             node = node_path(ROOT)
-            clocks = [] if args.chapter or args.field_pilot else accepted_opening()[0]
+            clocks = [] if args.chapter or args.field_pilot or args.toon else accepted_opening()[0]
             for block in doc['chapters']:
                 story = chapter_story(doc, block)
                 data, cues = synthetic_clock(story, node)
                 checked_pictures([(block, story, None, data, cues, None)])
                 clocks.append((block, story, None, data, cues, None))
             master, _ = whole_clock(clocks)
-            treatments = ((FIELD_STORY, FIELD_ART) if doc.get('profile') == FIELD_STORY_PROFILE else
+            treatments = ((TOON,) if args.toon else (FIELD_STORY, FIELD_ART) if doc.get('profile') == FIELD_STORY_PROFILE else
                           (FIELD_TREATMENT, RECORD_TREATMENT) if args.field_pilot else (TREATMENT,))
             for treatment in treatments:
                 subprocess.run([node, '--check', treatment], check=True)
-            clock = 'synthetic' if args.field_pilot or args.chapter else 'mixed saved/synthetic'
+            clock = 'synthetic' if args.field_pilot or args.chapter or args.toon else 'mixed saved/synthetic'
             print(f"CHECKED: {len(master['shots'])} shots, {clock} clock {master['duration']:.2f}s")
         elif args._worker:
             render(doc, args.chapter, args._prepare_only, args.brief, args._final_sha, args.field_pilot)
@@ -480,6 +504,8 @@ def main():
                     command.extend(('--chapter', args.chapter))
                 if args.field_pilot:
                     command.append('--field-pilot')
+                if args.toon:
+                    command.append('--toon')
                 if args.prepare:
                     command.append('--_prepare-only')
                 if args.final:

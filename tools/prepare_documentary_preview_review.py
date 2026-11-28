@@ -8,6 +8,7 @@ from tempfile import NamedTemporaryFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'engine'))
 from documentary_prototype import FPS, ROOT
+from documentary_toon import PROFILE as TOON_PROFILE, load_toon_brief
 from release_qc import check_captions
 from v4_cache import exclusive, read
 from v74_media import canonical, file_entry
@@ -61,7 +62,7 @@ def directed_positions(report, master_shots):
     return output
 
 
-def direction_sheet(path, media, directions, explanations):
+def direction_sheet(path, media, directions, explanations, *, portrait=False):
     from PIL import Image, ImageDraw
 
     phases = {row['shot']: row['master_frames'] for row in explanations}
@@ -73,7 +74,8 @@ def direction_sheet(path, media, directions, explanations):
             frames = [frames[0], cue['reveal'], cue['action'], cue['exit'] - 1]
         rows.append((row['shot'], frames))
     frames = sorted({frame for _, samples in rows for frame in samples})
-    width, height, stride = 320, 180, 202
+    width, height = (240, 426) if portrait else (320, 180)
+    stride = height + 22
     expression = '+'.join(f'eq(n,{frame})' for frame in frames)
     rgb = subprocess.check_output(['ffmpeg', '-v', 'error', '-threads', '1', '-filter_threads', '1',
         '-i', str(media), '-vf', f"select='{expression}',scale={width}:{height}", '-an',
@@ -121,6 +123,44 @@ def final_record(path, preview_path, preview, binding):
     return dict(report=file_entry(path, ROOT), **refs)
 
 
+TOON_BINDING = ('brief', 'sources', 'clock', 'chapter_clocks', 'explanations', 'direction', 'style', 'format')
+
+
+def toon_short_records(parent, master_shots, paths):
+    if parent.get('style') != TOON_PROFILE or parent.get('format') != 'documentary':
+        raise ValueError('A Sci-Fi Toon Short needs a shared-style parent documentary')
+    parent_brief = load_toon_brief(verified(ROOT, parent['brief']))
+    expected = [beat['scene']['id'] for chapter in parent_brief['chapters'] for beat in chapter['scenes']]
+    if list(master_shots) != expected:
+        raise ValueError('Shorts must bind to the complete parent cut')
+    records, seen = [], set()
+    for path in paths:
+        candidate = read(path)
+        preview_path = verified(ROOT, candidate['reviewed_preview']) if 'reviewed_preview' in candidate else path
+        preview = read(preview_path)
+        short = load_toon_brief(verified(ROOT, preview['brief']))
+        frames = preview['clock']['duration_frames']
+        spans = short['parent']['shots']
+        if (preview.get('style') != TOON_PROFILE or preview.get('format') != 'short'
+                or short['id'] in seen or short['parent']['id'] != parent_brief['id']
+                or not set(spans) <= master_shots.keys() or not 30 * FPS <= frames <= 60 * FPS):
+            raise ValueError('Short has a mismatched style, parent span, ID or duration')
+        related = [master_shots[ident] for ident in spans]
+        if any(a['end_frame'] != b['start_frame'] for a, b in zip(related, related[1:])):
+            raise ValueError('Short source shots must form a contiguous span in the exact cut')
+        refs = {name: preview[name] for name in ('media', 'srt', 'brief', 'loudness')}
+        artifacts = {name: verified(ROOT, ref) for name, ref in refs.items()}
+        if (check_captions(artifacts['srt'], frames) != preview['caption_phrases']
+                or any(f['severity'] != 'warning' and f['status'] == 'fail' for f in preview['findings'])):
+            raise ValueError('Short needs passing technical evidence and matching captions')
+        seen.add(short['id'])
+        record = dict(id=short['id'], preview=file_entry(preview_path, ROOT), source_spans=related, **refs)
+        if 'reviewed_preview' in candidate:
+            record['final'] = final_record(path, preview_path, preview, TOON_BINDING)
+        records.append(record)
+    return records
+
+
 def draft_cover(source, path, heading):
     from PIL import Image, ImageDraw, ImageFont, ImageOps
 
@@ -149,7 +189,7 @@ def draft_cover(source, path, heading):
 
 
 def prepare(parent_review, short_brief, spans, cover_frame, short_review=None,
-            parent_final=None, short_final=None, cover_heading=()):
+            parent_final=None, short_final=None, cover_heading=(), toon_shorts=()):
     parent = read(parent_review)
     refs = {name: parent[name] for name in ('media', 'srt', 'chapters', 'brief', 'sources', 'loudness')}
     paths = {name: verified(ROOT, ref) for name, ref in refs.items()}
@@ -169,8 +209,11 @@ def prepare(parent_review, short_brief, spans, cover_frame, short_review=None,
     cover_media = parent
     if parent_final:
         record['parent_final'] = final_record(parent_final, parent_review, parent,
+            TOON_BINDING if parent.get('style') == TOON_PROFILE else
             ('brief', 'sources', 'opening', 'clock', 'chapter_clocks', 'explanations'))
         cover_media = record['parent_final']
+    if toon_shorts:
+        record['toon_shorts'] = toon_short_records(parent, shots, toon_shorts)
     if short_brief:
         episode = Episode(ROOT, read(short_brief))
         portrait = read(short_review) if short_review else None
@@ -200,14 +243,14 @@ def prepare(parent_review, short_brief, spans, cover_frame, short_review=None,
         record['state'] = 'local_final_review'
     identity = dict(record, cover_frame=cover_frame)
     if 'direction' in record:
-        identity['shot_sheet_recipe'] = 1
+        identity['shot_sheet_recipe'] = 2 if parent.get('format') == 'short' else 1
     if cover_heading:
         identity['cover_heading'] = cover_heading
     folder = ROOT / 'output/documentary_review' / canonical(identity)
     folder.mkdir(parents=True, exist_ok=True)
     if 'direction' in record:
         record['shot_sheet'] = direction_sheet(folder / 'shot_sheet.png', paths['media'],
-                                              record['direction'], record['explanations'])
+            record['direction'], record['explanations'], portrait=parent.get('format') == 'short')
     if cover_frame is not None:
         if not 0 <= cover_frame < clock['duration_frames']:
             raise ValueError('Cover frame is outside the parent clock')
@@ -230,6 +273,8 @@ def main():
     parser.add_argument('--short-review', type=Path, help='Attach a verified documentary portrait variant')
     parser.add_argument('--parent-final', type=Path, help='Attach the full-resolution parent review')
     parser.add_argument('--short-final', type=Path, help='Attach the full-resolution portrait review')
+    parser.add_argument('--toon-short', action='append', default=[], type=Path,
+                        help='Attach a shared-style Short review and its exact parent source span')
     parser.add_argument('--span', action='append', default=[])
     parser.add_argument('--cover-frame', type=int)
     parser.add_argument('--cover-line', action='append', default=[], help='Text for one line of a draft cover')
@@ -243,7 +288,7 @@ def main():
     try:
         with exclusive(ROOT / 'cache/v74'):
             prepare(args.parent_review, args.short_brief, args.span, args.cover_frame, args.short_review,
-                    args.parent_final, args.short_final, args.cover_line)
+                    args.parent_final, args.short_final, args.cover_line, args.toon_short)
     except (OSError, ValueError, RuntimeError, KeyError, StopIteration, subprocess.SubprocessError) as exc:
         print(f'Preview review stopped: {exc}', file=sys.stderr)
         return 1
