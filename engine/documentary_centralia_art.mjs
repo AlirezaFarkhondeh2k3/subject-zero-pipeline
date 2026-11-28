@@ -2,6 +2,8 @@ import {ease, shape, line, label, vignette} from './documentary_centralia_proof.
 import {fill, setPainter} from './documentary_centralia_sets.mjs';
 import {paintCaption} from './landscape_captions.mjs';
 
+export {coalHeat, departure, spray};
+
 function glow(ctx, x, y, radius, color) {
     const light = ctx.createRadialGradient(x, y, 4, x, y, radius);
     light.addColorStop(0, color);

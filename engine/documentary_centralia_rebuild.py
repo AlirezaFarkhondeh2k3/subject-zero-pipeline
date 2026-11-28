@@ -7,7 +7,7 @@ import subprocess
 import sys
 from time import perf_counter
 
-from documentary_centralia_host import (ART_SETS, OPENING_SLICE, SIZE, SOURCE_LEDGER, SUPPORT)
+from documentary_centralia_host import (ART_SETS, ART_TREATMENT, OPENING_SLICE, SIZE, SOURCE_LEDGER, SUPPORT)
 from documentary_explanation import explanation_clock, validate_explanation
 from documentary_gemini_preview import accepted_stage, join_waves, mix_chapters, whole_clock
 from documentary_prototype import (FPS, PREVIEW, ROOT, chapter_clocks, chapter_story, chapter_text,
@@ -28,7 +28,7 @@ from v76_production import captions_srt, verified
 
 BRIEF = OPENING_SLICE.with_name('centralia_rebuild.json')
 TREATMENT = Path(__file__).with_suffix('.mjs')
-MODULES = (*SUPPORT, ART_SETS, TREATMENT.with_name('documentary_explanation.mjs'))
+MODULES = (*SUPPORT, ART_SETS, ART_TREATMENT, TREATMENT.with_name('documentary_explanation.mjs'))
 DIAGRAMS = {'mine', 'pillar', 'trench', 'fill'}
 SETS = {'pit', 'rim', 'seam', 'street', 'room', 'lot', 'block', 'stoop', 'water',
         'clay', 'move', 'road', 'monitor', 'closed'}
@@ -66,28 +66,30 @@ def load_brief():
             if 'turn' in beat and (layout not in SETS - {'road', 'closed', 'rim', 'monitor'}
                                    or beat['turn']['set'] not in SETS - {'road', 'closed', 'rim', 'monitor'}):
                 raise ValueError(f'{ident}: the cue must switch between existing set plates')
-            if layout == 'rim' and 'smoke' not in beat.get('visual_cues', []):
-                raise ValueError(f'{ident}: the rim needs a visible smoke cue')
+            required = {'rim': 'smoke', 'water': 'water'}.get(layout)
+            if required and required not in beat.get('visual_cues', []):
+                raise ValueError(f'{ident}: {layout} needs a visible {required} cue')
     return doc
 
 
 def picture_for_shot(beat, shot, data, cues):
     start, end = shot['start_frame'], shot['end_frame']
     labels, turn = beat.get('labels', []), beat.get('turn')
-    words = [beat['scene']['hit_word'], *beat.get('visual_cues', []), *(label['cue'] for label in labels)]
+    hit = beat['scene']['hit_word']
+    words = [*beat.get('visual_cues', []), *(label['cue'] for label in labels)]
     if turn:
         words.append(turn['cue'])
     marks, highlight = {}, None
-    for word in dict.fromkeys(words):
+    for word in dict.fromkeys([hit, *words]):
         rows = [(a, origin) for text, a, _, origin in shot['word_rows'] if norm(text) == norm(word)]
         if len(rows) != 1 or rows[0][1] != 'kokoro':
             raise ValueError(f"{shot['id']}: expected one native onset for {word}")
         marks[word] = frame = ceil(rows[0][0] * FPS)
         if not start <= frame < end:
             raise ValueError(f"{shot['id']}: visual cue falls outside its shot")
-        if word == words[0]:
+        if word == hit:
             highlight = (norm(word), rows[0][0])
-        elif end - frame < 8:
+        if word in words and end - frame < 8:
             raise ValueError(f"{shot['id']}: visual cue needs eight visible frames")
     display = []
     for cue in cues:
@@ -158,7 +160,8 @@ def render(doc, chapter, prepare_only):
         print('REPORT:', folder / 'clock.json', flush=True)
         return
     runtime = runtime_identity(bench, node, ROOT, 'preview')
-    picture_code = signatures((TREATMENT.name, *(p.name for p in MODULES), 'landscape_comparison.py'))
+    picture_code = signatures((Path(__file__).name, TREATMENT.name, *(p.name for p in MODULES),
+                               'landscape_comparison.py'))
     common = dict(code=picture_code, size=SIZE, runtime=runtime,
                   picture_code=picture_code_identity(), art=hashes(source, ('toon.js', 'chars.js')))
     for picture in pictures:
@@ -167,6 +170,13 @@ def render(doc, chapter, prepare_only):
 
         def build(path):
             film = prepare_landscape_film(source, path / 'film', picture, {}, treatments=TREATMENT, actor_layer=True)
+            main = film / 'main.js'
+            script = main.read_text(encoding='utf8')
+            initial_draw = 'kinoCaption(t);};window.render(0);'
+            if script.count(initial_draw) != 1:
+                raise ValueError('The base renderer must initialize at the first frame in the shot clock')
+            main.write_text(script.replace(initial_draw, f'kinoCaption(t);}};window.render({start}/24);'),
+                            encoding='utf8')
             for module in MODULES:
                 shutil.copyfile(module, film / module.name)
             wrap_chunk(film, start, end)

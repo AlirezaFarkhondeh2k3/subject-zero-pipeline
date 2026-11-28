@@ -1,5 +1,6 @@
 import {ease, foreground, label, line, shape, surface, vignette} from './documentary_centralia_proof.mjs';
 import {fill, setPainter} from './documentary_centralia_sets.mjs';
+import {coalHeat, departure, spray} from './documentary_centralia_art.mjs';
 import {stepProgress} from './documentary_explanation.mjs';
 import {paintCaption} from './landscape_captions.mjs';
 
@@ -36,7 +37,7 @@ function diagram(ctx, layout, reveal, action, result) {
         if (reveal) label(ctx, 'Crack in the ground', 820, 445, 44);
         arrow(ctx, [699, 397], [750, 657], teal, action);
         if (action) label(ctx, 'Air moves down', 360, 505, 42, teal);
-        line(ctx, [[765, 688], [765 + 435 * action, 688 + 23 * action]], orange, 14);
+        if (action) line(ctx, [[765, 688], [765 + 435 * action, 688 + 23 * action]], orange, 14);
         if (result) label(ctx, 'Coal keeps burning', 938, 791, 48, orange);
     } else if (layout === 'pillar') {
         const sag = 59 * result;
@@ -61,7 +62,7 @@ function diagram(ctx, layout, reveal, action, result) {
             label(ctx, 'Borehole', 1013, 432, 45, teal);
         }
         arrow(ctx, [965, 288], [965, 688], '#d4b58d', action);
-        line(ctx, [[965 - action * 356, 701], [965 + action * 392, 708]], '#a88f73', 42 * action || 1);
+        if (action) line(ctx, [[965 - action * 356, 701], [965 + action * 392, 708]], '#a88f73', 42 * action);
         if (result) label(ctx, 'Fill closes this passage', 970, 800, 47, teal);
     }
 }
@@ -93,8 +94,8 @@ export function installTreatment(canvas, data, drawActors) {
     const shot = data.shots[0], clock = data.explanation;
     let plate;
     window.render = time => {
-        const frame = Math.min(shot.end_frame - 1, Math.max(0, Math.round(time * data.fps)));
-        const seconds = frame / data.fps;
+        const frame = Math.min(shot.end_frame - 1, Math.max(shot.start_frame, Math.round(time * data.fps)));
+        const seconds = (frame - shot.start_frame) / data.fps;
         const progress = (from, to) => ease(stepProgress(frame, from, to));
         ctx.save();
         if (clock) {
@@ -127,6 +128,12 @@ export function installTreatment(canvas, data, drawActors) {
             paintSet(ctx, layout === 'rim' ? 'pit' : layout === 'monitor' ? 'street'
                 : turn && frame >= marks[turn.cue] ? turn.set : layout);
             if (layout === 'rim') smoke(ctx, seconds, frame >= marks.smoke);
+            if (layout === 'water') spray(ctx, (frame - marks.water) / data.fps);
+            if (layout === 'seam' && marks.coal !== undefined) coalHeat(ctx, progress(marks.coal, marks.coal + 24));
+            if (layout === 'move' && marks.pulls !== undefined) {
+                const carry = Math.min(.51, .22 + .29 * (frame - shot.start_frame) / (marks.pulls - shot.start_frame));
+                departure(ctx, carry, progress(marks.pulls, marks.pulls + 35), 0);
+            }
             if (layout === 'monitor') {
                 line(ctx, [[1265, 781], [1265, 605], [1380, 605]], '#34383a', 32);
                 line(ctx, [[1259, 768], [1259, 616], [1369, 616]], '#a4a197', 6);
