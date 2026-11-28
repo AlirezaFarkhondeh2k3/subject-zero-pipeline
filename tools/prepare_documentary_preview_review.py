@@ -1,0 +1,95 @@
+"""Bind a local documentary preview, cue frames and a linked Short for review."""
+import argparse
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'engine'))
+from documentary_prototype import FPS, ROOT
+from release_qc import check_captions
+from v4_cache import exclusive, read
+from v74_media import canonical, file_entry
+from v76_production import Episode, immutable, verified
+from yt_local_package import build_thumbnail
+
+
+def explanation_positions(report, master_shots):
+    clocks = {}
+    for block in report['chapter_clocks']:
+        clock = read(verified(ROOT, block['timeline']))
+        clocks.update((shot['id'], shot) for shot in clock['shots'])
+    plans = list(report['explanations'])
+    if report['opening']:
+        opening = read(verified(ROOT, report['opening']))
+        plan = opening['explanation_frames']
+        plans.insert(0, plan)
+        clocks[plan['shot']] = next(shot for shot in opening['shots'] if shot['id'] == plan['shot'])
+    output = []
+    for plan in plans:
+        ident = plan['shot']
+        shot, local = master_shots[ident], clocks[ident]
+        offset = shot['start_frame'] - local['start_frame']
+        if (offset != shot['end_frame'] - local['end_frame']
+                or not local['start_frame'] <= plan['reveal'] < plan['action']
+                < plan['result'] < plan['exit'] <= local['end_frame']):
+            raise ValueError(f'{ident}: explanation is outside the bound parent shot')
+        absolute = {phase: offset + plan[phase] for phase in ('reveal', 'action', 'result', 'exit')}
+        output.append(dict(shot=ident, master_frames=absolute,
+                           master_seconds={key: frame / FPS for key, frame in absolute.items()}))
+    return output
+
+
+def prepare(parent_review, short_brief, spans, cover_frame):
+    parent = read(parent_review)
+    refs = {name: parent[name] for name in ('media', 'srt', 'chapters', 'brief', 'sources', 'loudness')}
+    paths = {name: verified(ROOT, ref) for name, ref in refs.items()}
+    clock = parent['clock']
+    if (check_captions(paths['srt'], clock['duration_frames']) != parent['caption_phrases']
+            or any(f['severity'] != 'warning' and f['status'] == 'fail' for f in parent['findings'])):
+        raise ValueError('Parent review does not have complete passing technical evidence')
+    shots = {shot['id']: shot for shot in clock['shots']}
+    if len(shots) != len(clock['shots']) or len(set(spans)) != len(spans) or not set(spans) <= shots.keys():
+        raise ValueError('Short source spans must name distinct shots in the exact parent preview')
+    preview = file_entry(parent_review, ROOT)
+    record = dict(schema=1, state='local_preview_review', parent_review=preview,
+                  parent=refs, duration_frames=clock['duration_frames'],
+                  explanations=explanation_positions(parent, shots))
+    if short_brief:
+        episode = Episode(ROOT, read(short_brief))
+        short = episode.candidate('preview')
+        record['short'] = dict(brief=file_entry(short_brief, ROOT), brief_sha256=episode.hashes['brief_sha256'],
+                               candidate=short, source_spans=[shot for ident, shot in shots.items()
+                                                              if ident in spans])
+    folder = ROOT / 'output/documentary_review' / canonical(dict(record, cover_frame=cover_frame))
+    folder.mkdir(parents=True, exist_ok=True)
+    if cover_frame is not None:
+        if not 0 <= cover_frame < clock['duration_frames']:
+            raise ValueError('Cover frame is outside the parent clock')
+        source = folder / 'cover_reference.jpg'
+        record['cover_reference'] = dict(frame=cover_frame, artifact=build_thumbnail(
+            ROOT, folder, source, parent, cover_frame, FPS))
+    package = folder / 'review_package.json'
+    immutable(package, record)
+    print('REVIEW PACKAGE:', package)
+    print('SHA-256:', file_entry(package, ROOT)['sha256'])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('parent_review', type=Path)
+    parser.add_argument('--short-brief', type=Path)
+    parser.add_argument('--span', action='append', default=[])
+    parser.add_argument('--cover-frame', type=int)
+    args = parser.parse_args()
+    if bool(args.short_brief) != bool(args.span):
+        parser.error('A linked Short requires its brief and at least one parent shot span')
+    try:
+        with exclusive(ROOT / 'cache/v74'):
+            prepare(args.parent_review, args.short_brief, args.span, args.cover_frame)
+    except (OSError, ValueError, RuntimeError, KeyError, StopIteration) as exc:
+        print(f'Preview review stopped: {exc}', file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
