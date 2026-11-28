@@ -66,7 +66,7 @@ def production(paths, headings, preview_package=None):
                 raise ValueError(f"{doc['id']}: preview package differs from the current exact render")
         for path, preview in zip(paths, previews, strict=True):
             report = read(verified(ROOT, preview))
-            render(path, '--render', '--final', report['media']['sha256'])
+            render(path, '--final', report['media']['sha256'])
     parent, *shorts = [review_for(doc, path, 'toon-preview') for doc, path in zip(docs, paths, strict=True)]
     parent_final = None
     if preview_package:
