@@ -28,6 +28,16 @@ class DocumentaryFieldPilotTest(unittest.TestCase):
         self.assert_invalid(lambda doc: doc['chapters'][1]['scenes'][0].pop('explanation'),
                             'requires an explanation')
 
+    def test_prototype_keeps_original_chapter_cache_identity(self):
+        pilot = rebuild.load_field_brief(self.source.with_name('flannan_field_r2.json'))
+        prototype = rebuild.load_field_brief(self.source.with_name('flannan_prototype.json'))
+        self.assertEqual([c['id'] for c in prototype['chapters']],
+                         ['arrival', 'slate_record', 'clues', 'watch'])
+        for original, position in zip(pilot['chapters'], (0, 2), strict=True):
+            self.assertEqual(original, prototype['chapters'][position])
+            self.assertEqual(rebuild.chapter_story(pilot, original),
+                             rebuild.chapter_story(prototype, prototype['chapters'][position]))
+
     def assert_invalid(self, mutate, message):
         doc = rebuild.load_field_brief(self.source)
         mutate(doc)

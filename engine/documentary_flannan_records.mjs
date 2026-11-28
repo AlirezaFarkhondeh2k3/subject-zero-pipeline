@@ -49,6 +49,12 @@ export function installTreatment(canvas, data) {
     base.width = W;
     base.height = H;
     (layout === 'slate' ? slate : lookout)(base.getContext('2d'));
+    const mist = layout === 'lookout' ? ctx.createRadialGradient(1020, 490, 54, 1020, 490, 447) : null;
+    if (mist) {
+        mist.addColorStop(0, '#adb8b2');
+        mist.addColorStop(.53, '#a3afa9b8');
+        mist.addColorStop(1, '#9faaa600');
+    }
     window.render = time => {
         const at = Math.max(shot.start_frame, Math.min(shot.end_frame - 1, Math.round(time * data.fps)));
         ctx.drawImage(base, 0, 0);
@@ -57,10 +63,9 @@ export function installTreatment(canvas, data) {
             label(ctx, 'Time the lamp was put out', 545, 741, 53, '#d7dcbe');
         }
         if (layout === 'lookout') {
-            const haze = 1 - ease((at - marks.see) / 40);
             ctx.save();
-            ctx.globalAlpha = .58 * haze;
-            fill(ctx, '#9faaa6', 549, 368, 812, 317);
+            ctx.globalAlpha = .7 * (1 - ease((at - marks.see) / 40));
+            fill(ctx, mist, 570, 40, 900, 900);
             ctx.restore();
             if (at >= marks.see) label(ctx, 'Visibility mattered', 1185, 462, 47, '#d0d9cc');
         }
