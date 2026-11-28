@@ -35,6 +35,7 @@ TREATMENT = Path(__file__).with_suffix('.mjs')
 FIELD_TREATMENT = TREATMENT.with_name('documentary_field_pilots.mjs')
 FIELD_STORY = TREATMENT.with_name('documentary_field_story.mjs')
 FIELD_ART = TREATMENT.with_name('documentary_field_art.mjs')
+TOON_EVIDENCE = TREATMENT.with_name('documentary_toon_evidence.mjs')
 RECORD_TREATMENT = TREATMENT.with_name('documentary_flannan_records.mjs')
 MODULES = (*SUPPORT, ART_SETS, ART_TREATMENT, TREATMENT.with_name('documentary_explanation.mjs'))
 DIAGRAMS = {'mine', 'pillar', 'trench', 'fill'}
@@ -375,6 +376,10 @@ def render(doc, chapter, prepare_only, brief=BRIEF, final_sha=None, field=False)
     jobs = [(picture, picture['shots'][0], {},
              RECORD_TREATMENT if field and picture['rebuild']['layout'] in RECORD_SETS else treatment, modules)
             for picture in pictures]
+    if toon:
+        jobs = [(picture, shot, story, TOON_EVIDENCE if picture['rebuild']['toon'].get('object') in
+                 ('camera', 'tickets', 'receipt') else treatment, modules)
+                for picture, shot, story, treatment, modules in jobs]
     if final_sha and not toon:
         jobs = [*opening_jobs(opening, opening_manifest), *jobs]
         parts = []
@@ -486,7 +491,7 @@ def main():
                 checked_pictures([(block, story, None, data, cues, None)])
                 clocks.append((block, story, None, data, cues, None))
             master, _ = whole_clock(clocks)
-            treatments = ((TOON,) if args.toon else (FIELD_STORY, FIELD_ART) if doc.get('profile') == FIELD_STORY_PROFILE else
+            treatments = ((TOON, TOON_EVIDENCE) if args.toon else (FIELD_STORY, FIELD_ART) if doc.get('profile') == FIELD_STORY_PROFILE else
                           (FIELD_TREATMENT, RECORD_TREATMENT) if args.field_pilot else (TREATMENT,))
             for treatment in treatments:
                 subprocess.run([node, '--check', treatment], check=True)
