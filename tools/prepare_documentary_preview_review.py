@@ -2,6 +2,7 @@
 import argparse
 from pathlib import Path
 import sys
+from tempfile import NamedTemporaryFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'engine'))
 from documentary_prototype import FPS, ROOT
@@ -38,7 +39,48 @@ def explanation_positions(report, master_shots):
     return output
 
 
-def prepare(parent_review, short_brief, spans, cover_frame, short_review=None):
+def final_record(path, preview_path, preview, binding):
+    report = read(path)
+    if (report['reviewed_preview'] != file_entry(preview_path, ROOT)
+            or any(report[key] != preview[key] for key in binding)
+            or report['srt']['sha256'] != preview['srt']['sha256']
+            or any(f['severity'] != 'warning' and f['status'] == 'fail' for f in report['findings'])):
+        raise ValueError('A final must match the exact preview, timing and captions')
+    refs = {name: report[name] for name in ('media', 'srt', 'loudness')}
+    for ref in refs.values():
+        verified(ROOT, ref)
+    return dict(report=file_entry(path, ROOT), **refs)
+
+
+def draft_cover(source, path, heading):
+    from PIL import Image, ImageDraw, ImageFont, ImageOps
+
+    with Image.open(source) as frame:
+        width, height = frame.size
+        picture = frame.convert('RGB').crop((0, round(height * .11), width, round(height * .88)))
+    cover = ImageOps.fit(picture, (1280, 720), method=Image.Resampling.LANCZOS)
+    draw = ImageDraw.Draw(cover)
+    font = ImageFont.truetype('C:/Windows/Fonts/arialbd.ttf', 89)
+    for i, line in enumerate(heading):
+        if draw.textlength(line, font=font) > 345:
+            raise ValueError('Keep each cover line under 345 pixels')
+        draw.text((1224, 61 + 101 * i), line, font=font, fill='#ffe2ad', anchor='rt',
+                  stroke_width=5, stroke_fill='#292523')
+    with NamedTemporaryFile(dir=path.parent, suffix='.jpg', delete=False) as file:
+        temporary = Path(file.name)
+    try:
+        cover.save(temporary, 'JPEG', quality=92, optimize=True)
+        if path.exists() and path.read_bytes() != temporary.read_bytes():
+            raise ValueError('The saved cover draft differs from its exact inputs')
+        if not path.exists():
+            temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return file_entry(path, ROOT)
+
+
+def prepare(parent_review, short_brief, spans, cover_frame, short_review=None,
+            parent_final=None, short_final=None, cover_heading=()):
     parent = read(parent_review)
     refs = {name: parent[name] for name in ('media', 'srt', 'chapters', 'brief', 'sources', 'loudness')}
     paths = {name: verified(ROOT, ref) for name, ref in refs.items()}
@@ -53,6 +95,11 @@ def prepare(parent_review, short_brief, spans, cover_frame, short_review=None):
     record = dict(schema=1, state='local_preview_review', parent_review=preview,
                   parent=refs, duration_frames=clock['duration_frames'],
                   explanations=explanation_positions(parent, shots))
+    cover_media = parent
+    if parent_final:
+        record['parent_final'] = final_record(parent_final, parent_review, parent,
+            ('brief', 'sources', 'opening', 'clock', 'chapter_clocks', 'explanations'))
+        cover_media = record['parent_final']
     if short_brief:
         episode = Episode(ROOT, read(short_brief))
         short = episode.candidate('preview')
@@ -70,15 +117,26 @@ def prepare(parent_review, short_brief, spans, cover_frame, short_review=None):
                 raise ValueError('The portrait caption count differs from its review')
             link['portrait'] = dict(report=file_entry(short_review, ROOT), media=portrait['media'],
                                     srt=portrait['srt'])
+            if short_final:
+                link['portrait_final'] = final_record(short_final, short_review, portrait,
+                    ('brief', 'sources', 'preview_base', 'frames', 'marks', 'mix'))
         record['short'] = link
-    folder = ROOT / 'output/documentary_review' / canonical(dict(record, cover_frame=cover_frame))
+    if parent_final or short_final:
+        record['state'] = 'local_final_review'
+    identity = dict(record, cover_frame=cover_frame)
+    if cover_heading:
+        identity['cover_heading'] = cover_heading
+    folder = ROOT / 'output/documentary_review' / canonical(identity)
     folder.mkdir(parents=True, exist_ok=True)
     if cover_frame is not None:
         if not 0 <= cover_frame < clock['duration_frames']:
             raise ValueError('Cover frame is outside the parent clock')
         source = folder / 'cover_reference.jpg'
         record['cover_reference'] = dict(frame=cover_frame, artifact=build_thumbnail(
-            ROOT, folder, source, parent, cover_frame, FPS))
+            ROOT, folder, source, cover_media, cover_frame, FPS))
+        if cover_heading:
+            record['cover_draft'] = dict(heading=cover_heading, artifact=draft_cover(
+                source, folder / 'cover_draft.jpg', cover_heading))
     package = folder / 'review_package.json'
     immutable(package, record)
     print('REVIEW PACKAGE:', package)
@@ -90,14 +148,22 @@ def main():
     parser.add_argument('parent_review', type=Path)
     parser.add_argument('--short-brief', type=Path)
     parser.add_argument('--short-review', type=Path, help='Attach a verified documentary portrait variant')
+    parser.add_argument('--parent-final', type=Path, help='Attach the full-resolution parent review')
+    parser.add_argument('--short-final', type=Path, help='Attach the full-resolution portrait review')
     parser.add_argument('--span', action='append', default=[])
     parser.add_argument('--cover-frame', type=int)
+    parser.add_argument('--cover-line', action='append', default=[], help='Text for one line of a draft cover')
     args = parser.parse_args()
-    if bool(args.short_brief) != bool(args.span) or (args.short_review and not args.short_brief):
-        parser.error('A linked Short requires its brief and at least one parent shot span')
+    if bool(args.short_brief) != bool(args.span) or (args.short_review and not args.short_brief) or (
+            args.short_final and not args.short_review):
+        parser.error('A linked Short requires its brief and a parent span. Attach its preview before its final.')
+    if args.cover_line and (args.cover_frame is None or len(args.cover_line) > 2
+                            or any(not line.strip() or '\n' in line or '\r' in line for line in args.cover_line)):
+        parser.error('Use a cover frame with one or two short lines')
     try:
         with exclusive(ROOT / 'cache/v74'):
-            prepare(args.parent_review, args.short_brief, args.span, args.cover_frame, args.short_review)
+            prepare(args.parent_review, args.short_brief, args.span, args.cover_frame, args.short_review,
+                    args.parent_final, args.short_final, args.cover_line)
     except (OSError, ValueError, RuntimeError, KeyError, StopIteration) as exc:
         print(f'Preview review stopped: {exc}', file=sys.stderr)
         return 1

@@ -29,7 +29,8 @@ BRIEF = ROOT / 'stories/documentary/centralia_leave_short.brief.json'
 TREATMENT = Path(__file__).with_suffix('.mjs')
 MODULES = (*SUPPORT, ART_SETS, ART_TREATMENT, TREATMENT.with_name('documentary_explanation.mjs'))
 SIZE = (540, 960)
-VIDEO_SIZE = '540x960'
+# The same browser assembly serves both profiles. Bump if picture generation changes.
+PICTURE_ASSEMBLY = 'redacted_historical_evidence'
 GAS = dict(shot='hidden_risk', source='control_invisible', question='How could gas reach the house?',
            claim='Gas from the mine fire could move through cracks in the ground.',
            baseline='Burning coal lies under a house and its basement.',
@@ -72,13 +73,33 @@ def inputs(node):
     return episode, base, artifacts['mix.wav'], picture, cues, trace
 
 
-def render():
+def approved_preview(episode, base, expected):
+    path = ROOT / 'cache/v75/runs' / episode.story['id'] / episode.hashes['story_sha256']
+    journal = read(path / 'documentary-portrait/run.json')
+    if journal['state'] != 'complete':
+        raise ValueError('A complete portrait preview is required before 1080p output')
+    reference = journal['manifest']
+    report = read(verified(ROOT, reference))
+    if (report['media']['sha256'] != expected or report['preview_base'] != base
+            or report['brief'] != file_entry(BRIEF, ROOT)):
+        raise ValueError('The supplied checksum must match this exact portrait preview')
+    for name in ('media', 'srt', 'sources', 'mix'):
+        verified(ROOT, report[name])
+    return reference
+
+
+def render(final_sha=None):
     require_owned_worker()
-    source, bench, node = preflight(ROOT, 'preview')
+    profile = 'final' if final_sha else 'preview'
+    dimensions = (1080, 1920) if final_sha else SIZE
+    size = f'{dimensions[0]}x{dimensions[1]}'
+    source, bench, node = preflight(ROOT, profile)
     episode, base, mix, picture, cues, trace = inputs(node)
-    run = Run(ROOT, episode.story, 'documentary-portrait')
-    code = signatures((Path(__file__).name, TREATMENT.name, *(p.name for p in MODULES), 'landscape_comparison.py'))
-    common = dict(code=code, runtime=runtime_identity(bench, node, ROOT, 'preview'), size=VIDEO_SIZE,
+    reference = approved_preview(episode, base, final_sha) if final_sha else None
+    run = Run(ROOT, episode.story, 'documentary-portrait-final' if final_sha else 'documentary-portrait')
+    code = {Path(__file__).name: PICTURE_ASSEMBLY, **signatures(
+        (TREATMENT.name, *(p.name for p in MODULES), 'landscape_comparison.py'))}
+    common = dict(code=code, runtime=runtime_identity(bench, node, ROOT, profile), size=size,
                   engine=picture_code_identity(), art=hashes(source, ('toon.js', 'chars.js')),
                   picture=canonical(picture), captions=canonical(cues), production=episode.hashes['story_sha256'])
     parts, counts = [], []
@@ -86,7 +107,7 @@ def render():
         start, end = shot['start_frame'], shot['end_frame']
 
         def build(path):
-            film = prepare_film(source, path / 'film', picture, cues, episode.story, preview=True)
+            film = prepare_film(source, path / 'film', picture, cues, episode.story, preview=not final_sha)
             module = film / 'main.js'
             script = landscape_script(module.read_text(encoding='utf8'), actor_layer=True)
             module.write_text(script + '\nconst portraitBase=window.render;\n'
@@ -95,31 +116,33 @@ def render():
             for support in MODULES:
                 shutil.copyfile(support, film / support.name)
             wrap_chunk(film, start, end)
-            render_chunk_command([node, bench / 'core/render/video.mjs', film, '--size', VIDEO_SIZE,
+            render_chunk_command([node, bench / 'core/render/video.mjs', film, '--size', size,
                                   '--fps', str(FPS), '--workers', '1', '--out', path / 'picture.mp4'],
                                  bench, path / 'render.stderr.log')
 
         label = 'shot:' + shot['id']
         started = perf_counter()
         folder = run.get('picture', label, dict(common, start=start, end=end), ('picture.mp4',), build,
-                         lambda path: verify_picture(path / 'picture.mp4', end - start, VIDEO_SIZE), retry=safe_retry)
+                         lambda path: verify_picture(path / 'picture.mp4', end - start, size), retry=safe_retry)
         run.j['stages'][label]['wall_seconds'] = round(perf_counter() - started, 2)
         run.flush()
         parts.append(folder / 'picture.mp4')
         counts.append(end - start)
 
     srt, policy = captions_srt(cues), read(POLICY_PATH)
-    name = 'centralia_leave_portrait_preview.mp4'
+    name = f'centralia_leave_portrait_{profile}.mp4'
     evidence = dict(brief=file_entry(BRIEF, ROOT), preview_base=base, mix=file_entry(mix, ROOT),
                     sources=file_entry(SOURCE_LEDGER, ROOT), marks=picture['portrait'],
                     frames=picture['duration_frames'], seconds=picture['duration'])
+    if reference:
+        evidence['reviewed_preview'] = reference
 
     def assemble(path):
         joined = path / 'picture.mp4'
-        join_pictures(parts, counts, joined, VIDEO_SIZE)
+        join_pictures(parts, counts, joined, size)
         media = path / name
         encode_mux(path, name, joined, mix, policy)
-        findings = validate_mux(media, picture, trace, SIZE, policy)
+        findings = validate_mux(media, picture, trace, dimensions, policy)
         joined.unlink()
         captions = media.with_suffix('.srt')
         captions.write_text(srt, encoding='utf8', newline='\n')
@@ -133,7 +156,8 @@ def render():
                       'normalization.json'), assemble)
     report = result / 'review.json'
     run.finish(report, report)
-    print('PREVIEW:', result / name, '\nREPORT:', report, '\nRUN:', run.path, flush=True)
+    print('FINAL:' if final_sha else 'PREVIEW:', result / name,
+          '\nREPORT:', report, '\nRUN:', run.path, flush=True)
 
 
 def main():
@@ -141,7 +165,9 @@ def main():
     command = parser.add_mutually_exclusive_group(required=True)
     command.add_argument('--check', action='store_true')
     command.add_argument('--render', action='store_true')
+    command.add_argument('--final', metavar='PREVIEW_SHA256', help='Render 1080×1920 from the reviewed portrait preview')
     command.add_argument('--_worker', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--_final-sha', help=argparse.SUPPRESS)
     args = parser.parse_args()
     try:
         if args.check:
@@ -150,12 +176,18 @@ def main():
             subprocess.run([node, '--check', TREATMENT], check=True)
             print(f"CHECKED: {picture['duration_frames']} native frames, {picture['portrait']}")
         elif args._worker:
-            render()
+            render(args._final_sha)
         else:
+            if args.final:
+                episode = Episode(ROOT, read(BRIEF))
+                approved_preview(episode, episode.candidate('preview'), args.final)
             with exclusive(ROOT / 'cache/v74'):
                 check_media_host()
-                preflight(ROOT, 'preview')
-                return guarded_run([sys.executable, '-B', str(Path(__file__).resolve()), '--_worker'], ROOT)
+                preflight(ROOT, 'final' if args.final else 'preview')
+                worker = [sys.executable, '-B', str(Path(__file__).resolve()), '--_worker']
+                if args.final:
+                    worker.extend(('--_final-sha', args.final))
+                return guarded_run(worker, ROOT)
     except (Deferred, KeyError, OSError, ValueError, RuntimeError, SafetyStop, subprocess.SubprocessError) as exc:
         print(f'Centralia portrait stopped: {exc}', file=sys.stderr)
         return 1
