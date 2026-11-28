@@ -1,5 +1,6 @@
 """Render one factual documentary and linked Shorts serially and bind local evidence."""
 import argparse
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -10,9 +11,11 @@ from documentary_toon import load_toon_brief
 from prepare_documentary_preview_review import explanation_positions, prepare
 from v4_cache import exclusive, read
 from v74_media import canonical, file_entry
+from v75_runner import hashes, picture_code_identity, signatures
 from v76_production import verified
 
 RENDERER = ROOT / 'engine/documentary_centralia_rebuild.py'
+RIG = ROOT / 'runtime/lemo_style_reference/styles/scifi-toon/demo'
 
 
 def batch(paths):
@@ -31,8 +34,12 @@ def batch(paths):
     return docs
 
 
+def journal_path(doc, profile):
+    return ROOT / 'cache/v75/runs' / doc['id'] / canonical(doc) / profile / 'run.json'
+
+
 def review_for(doc, path, profile):
-    record = read(ROOT / 'cache/v75/runs' / doc['id'] / canonical(doc) / profile / 'run.json')
+    record = read(journal_path(doc, profile))
     if record['state'] != 'complete':
         raise ValueError(f"{doc['id']}: {profile} is incomplete")
     manifest = verified(ROOT, record['manifest'])
@@ -41,6 +48,46 @@ def review_for(doc, path, profile):
         raise ValueError(f"{doc['id']}: the exact brief changed after {profile}")
     verified(ROOT, report['media'])
     return manifest
+
+
+def require_current_picture(doc, profile='toon-preview'):
+    from documentary_centralia_rebuild import PICTURE_ASSEMBLY
+
+    clock = picture_code_identity()
+    art = hashes(RIG, ('toon.js', 'chars.js'))
+    journal = read(journal_path(doc, profile))
+    pictures = [row['inputs'] for row in journal['stages'].values() if row['stage'] == 'picture']
+    if len(pictures) != sum(len(c['scenes']) for c in doc['chapters']):
+        raise ValueError(f"{doc['id']}: picture stages do not cover the complete cut")
+    for picture in pictures:
+        names = set(picture['code']) - {RENDERER.name}
+        expected = {RENDERER.name: PICTURE_ASSEMBLY, **signatures(sorted(names))}
+        if picture['code'] != expected or picture['picture_code'] != clock or picture['art'] != art:
+            raise ValueError(f"{doc['id']}: picture recipe changed, render and review a fresh preview")
+
+
+def status(paths):
+    result = []
+    for doc in batch(paths):
+        edition = {'id': doc['id'], 'shots': sum(len(c['scenes']) for c in doc['chapters'])}
+        for profile in ('toon-preview', 'toon-final'):
+            path = journal_path(doc, profile)
+            if not path.is_file():
+                edition[profile] = {'state': 'missing'}
+                continue
+            journal = read(path)
+            finished = [row for row in journal['stages'].values()
+                        if row['stage'] == 'picture' and row['status'] in ('built', 'reused')]
+            active = [name for name, row in journal['stages'].items() if row['status'] == 'building']
+            edition[profile] = dict(state=journal['state'], completed_picture_stages=len(finished),
+                                    active=active, failure=journal.get('failure'), review=journal.get('manifest'))
+            if journal['state'] == 'complete':
+                try:
+                    require_current_picture(doc, profile)
+                except ValueError:
+                    edition[profile]['state'] = 'stale_picture_recipe'
+        result.append(edition)
+    print(json.dumps(result, indent=2))
 
 
 def render(path, *args):
@@ -64,6 +111,7 @@ def production(paths, headings, preview_package=None):
             exact = review_for(doc, path, 'toon-preview')
             if exact != verified(ROOT, preview):
                 raise ValueError(f"{doc['id']}: preview package differs from the current exact render")
+            require_current_picture(doc)
         for path, preview in zip(paths, previews, strict=True):
             report = read(verified(ROOT, preview))
             render(path, '--final', report['media']['sha256'])
@@ -85,12 +133,18 @@ if __name__ == '__main__':
     parser.add_argument('documentary', type=Path)
     parser.add_argument('--short', action='append', type=Path, default=[])
     parser.add_argument('--cover-line', action='append', default=[])
-    parser.add_argument('--final-from', type=Path, help='Render reviewed local previews at delivery resolution')
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--final-from', type=Path, help='Render reviewed local previews at delivery resolution')
+    modes.add_argument('--status', action='store_true', help='Read recorded stage progress without dispatching media')
     args = parser.parse_args()
     try:
         if len(args.cover_line) > 2 or any(not line.strip() or '\n' in line for line in args.cover_line):
             raise ValueError('Use one or two short cover lines')
-        production([path.resolve() for path in [args.documentary, *args.short]], args.cover_line, args.final_from)
+        paths = [path.resolve() for path in [args.documentary, *args.short]]
+        if args.status:
+            status(paths)
+        else:
+            production(paths, args.cover_line, args.final_from)
     except (KeyError, OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         print(f'Local production stopped: {error}', file=sys.stderr)
         sys.exit(1)
