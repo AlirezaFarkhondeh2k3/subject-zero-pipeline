@@ -1,0 +1,266 @@
+"""Check and render the sourced Centralia rebuild with the guarded local worker."""
+import argparse
+from math import ceil
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from time import perf_counter
+
+from documentary_centralia_host import (ART_SETS, OPENING_SLICE, SIZE, SOURCE_LEDGER, SUPPORT)
+from documentary_explanation import explanation_clock, validate_explanation
+from documentary_gemini_preview import accepted_stage, join_waves, mix_chapters, whole_clock
+from documentary_prototype import (FPS, PREVIEW, ROOT, chapter_clocks, chapter_story, chapter_text,
+                                   synthetic_clock, validate_mux)
+from landscape_comparison import prepare_landscape_film
+from production_queue import Deferred, check_media_host
+from release_qc import check_captions
+from v4_cache import digest, exclusive, read, save
+from v74_contract import norm, validate
+from v74_media import canonical, file_entry, preflight
+from v74_picture import node_path
+from v75_mux import encode_mux
+from v75_qc import POLICY_PATH
+from v75_runner import (Run, hashes, join_pictures, picture_code_identity, render_chunk_command,
+                        runtime_identity, safe_retry, signatures, verify_picture, voice_identity, wrap_chunk)
+from v75_safety import SafetyStop, guarded_run, require_owned_worker
+from v76_production import captions_srt, verified
+
+BRIEF = OPENING_SLICE.with_name('centralia_rebuild.json')
+TREATMENT = Path(__file__).with_suffix('.mjs')
+MODULES = (*SUPPORT, ART_SETS, TREATMENT.with_name('documentary_explanation.mjs'))
+DIAGRAMS = {'mine', 'pillar', 'trench', 'fill'}
+SETS = {'pit', 'rim', 'seam', 'street', 'room', 'lot', 'block', 'stoop', 'water',
+        'clay', 'move', 'road', 'monitor', 'closed'}
+OPENING_HASH = 'redacted_historical_evidence'
+
+
+def load_brief():
+    doc = read(BRIEF)
+    ledger = read(SOURCE_LEDGER)
+    sources = {s['id'] for c in ledger['chapters'] for b in c['blocks'] for s in b['shots']
+               if s['evidence'] and all(ref.split(':', 1)[0] in ledger['sources'] for ref in s['evidence'])}
+    seen = set()
+    opening = read(OPENING_SLICE)
+    if (doc['opening_sha256'] != OPENING_HASH or doc['selected_hook'] != opening['selected_hook']
+            or doc['title'] != opening['title']):
+        raise ValueError('The rebuild needs the exact approved opening and title')
+    for part in doc['chapters']:
+        validate(chapter_story(doc, part))
+        for beat in part['scenes']:
+            scene = beat['scene']
+            ident, layout = scene['id'], beat['layout']
+            if (ident in seen or layout not in SETS | DIAGRAMS or not beat['picture'].strip()
+                    or not beat['sources'] or not set(beat['sources']) <= sources):
+                raise ValueError(f'{ident}: duplicate shot or incomplete sourced picture direction')
+            seen.add(ident)
+            if ('explanation' in beat) != (layout in DIAGRAMS):
+                raise ValueError(f'{ident}: an explanation plan is required for each causal diagram')
+            if 'explanation' in beat:
+                validate_explanation(beat['explanation'], scene, beat['sources'])
+                if scene['actors'] or 'exit' in beat['explanation']['steps']:
+                    raise ValueError(f'{ident}: this diagram holds the result through the cut')
+            labels = beat.get('labels', [])
+            if len(labels) > 1 or any(not 1 <= len(item['text']) <= 32 for item in labels):
+                raise ValueError(f'{ident}: use one readable label at most')
+            if 'turn' in beat and (layout not in SETS - {'road', 'closed', 'rim', 'monitor'}
+                                   or beat['turn']['set'] not in SETS - {'road', 'closed', 'rim', 'monitor'}):
+                raise ValueError(f'{ident}: the cue must switch between existing set plates')
+            if layout == 'rim' and 'smoke' not in beat.get('visual_cues', []):
+                raise ValueError(f'{ident}: the rim needs a visible smoke cue')
+    return doc
+
+
+def picture_for_shot(beat, shot, data, cues):
+    start, end = shot['start_frame'], shot['end_frame']
+    labels, turn = beat.get('labels', []), beat.get('turn')
+    words = [beat['scene']['hit_word'], *beat.get('visual_cues', []), *(label['cue'] for label in labels)]
+    if turn:
+        words.append(turn['cue'])
+    marks, highlight = {}, None
+    for word in dict.fromkeys(words):
+        rows = [(a, origin) for text, a, _, origin in shot['word_rows'] if norm(text) == norm(word)]
+        if len(rows) != 1 or rows[0][1] != 'kokoro':
+            raise ValueError(f"{shot['id']}: expected one native onset for {word}")
+        marks[word] = frame = ceil(rows[0][0] * FPS)
+        if not start <= frame < end:
+            raise ValueError(f"{shot['id']}: visual cue falls outside its shot")
+        if word == words[0]:
+            highlight = (norm(word), rows[0][0])
+        elif end - frame < 8:
+            raise ValueError(f"{shot['id']}: visual cue needs eight visible frames")
+    display = []
+    for cue in cues:
+        first, last = ceil(cue['t0'] * FPS), ceil(cue['t1'] * FPS)
+        if first < end and last > start:
+            display.append(dict(start_frame=first, end_frame=last, words=[
+                dict(text=w['text'], **({'emphasis_frame': ceil(w['a'] * FPS)}
+                     if (norm(w['text']), w['a']) == highlight else {})) for w in cue['words']]))
+    result = {**data, 'shots': [dict(shot, index=0)], 'duration_frames': end, 'duration': end / FPS,
+              'hostCues': display, 'rebuild': dict(layout=beat['layout'], marks=marks, labels=labels, turn=turn)}
+    if 'explanation' in beat:
+        result['explanation'] = explanation_clock(beat['explanation'], result)
+    return result
+
+
+def accepted_opening():
+    doc = read(OPENING_SLICE)
+    block, = doc['chapters']
+    path = (ROOT / 'cache/v75/runs' / doc['id'] / canonical(doc)
+            / 'documentary-opening-explanation' / 'run.json')
+    journal = read(path)
+    if journal['state'] != 'complete':
+        raise ValueError('The opening explanation journal is incomplete')
+    review = read(verified(ROOT, journal['manifest']))
+    if review['media']['sha256'] != OPENING_HASH or review['brief'] != file_entry(OPENING_SLICE, ROOT):
+        raise ValueError('The saved opening differs from the approved revision')
+    for name in ('media', 'srt'):
+        verified(ROOT, review[name])
+    clock_dir = accepted_stage(journal, 'timeline:opening')
+    data, cues, trace = (read(clock_dir / name) for name in ('timeline.json', 'cues.json', 'trace.json'))
+    if data['duration_frames'] != review['frames']:
+        raise ValueError('The opening clock does not match the approved media')
+    blocks = [(dict(block, parent=block['id']), chapter_story(doc, block), clock_dir, data, cues, trace)]
+    pictures = [accepted_stage(journal, 'shot:' + shot['id']) / 'picture.mp4' for shot in data['shots']]
+    mix = accepted_stage(journal, 'proof-mix') / 'mix.wav'
+    return blocks, pictures, mix, journal['manifest']
+
+
+def checked_pictures(clocks):
+    return [picture_for_shot(beat, shot, data, cues)
+            for block, _, _, data, cues, _ in clocks
+            for beat, shot in zip(block['scenes'], data['shots'], strict=True)]
+
+
+def render(doc, chapter, prepare_only):
+    require_owned_worker()
+    source, bench, node = preflight(ROOT, 'audio' if prepare_only else 'preview')
+    full = chapter is None
+    opening, parts, opening_mix, opening_manifest = accepted_opening() if full else ([], [], None, None)
+    profile = 'rebuild-clock' if prepare_only else 'rebuild-full' if full else 'rebuild-' + chapter
+    run = Run(ROOT, doc, profile)
+    model = voice_identity({})
+    clocks = chapter_clocks(doc, run, node, model)
+    master, cues = whole_clock(opening + clocks)
+    pictures = checked_pictures(clocks)
+    print(f"NATIVE: {master['duration']:.3f}s, {len(master['shots'])} shots", flush=True)
+    if full and not 420 * FPS <= master['duration_frames'] <= 720 * FPS:
+        raise ValueError('Full documentary clock must be between 7 and 12 minutes')
+    evidence = dict(brief=file_entry(BRIEF, ROOT), sources=file_entry(SOURCE_LEDGER, ROOT),
+                    opening=opening_manifest, clock=master, explanations=[p['explanation'] for p in pictures
+                    if 'explanation' in p],
+                    chapter_clocks=[dict(block=block['id'], timeline=file_entry(path / 'timeline.json', ROOT))
+                                    for block, _, path, *_ in clocks])
+    if prepare_only:
+        folder = run.get('timeline', 'clock-report', evidence, ('clock.json',),
+                         lambda path: save(path / 'clock.json', evidence))
+        run.finish(folder / 'clock.json', folder / 'clock.json')
+        print('REPORT:', folder / 'clock.json', flush=True)
+        return
+    runtime = runtime_identity(bench, node, ROOT, 'preview')
+    picture_code = signatures((TREATMENT.name, *(p.name for p in MODULES), 'landscape_comparison.py'))
+    common = dict(code=picture_code, size=SIZE, runtime=runtime,
+                  picture_code=picture_code_identity(), art=hashes(source, ('toon.js', 'chars.js')))
+    for picture in pictures:
+        shot, = picture['shots']
+        start, end = shot['start_frame'], shot['end_frame']
+
+        def build(path):
+            film = prepare_landscape_film(source, path / 'film', picture, {}, treatments=TREATMENT, actor_layer=True)
+            for module in MODULES:
+                shutil.copyfile(module, film / module.name)
+            wrap_chunk(film, start, end)
+            render_chunk_command([node, bench / 'core/render/video.mjs', film, '--size', SIZE,
+                                  '--fps', str(FPS), '--workers', '1', '--out', path / 'picture.mp4'],
+                                 bench, path / 'render.stderr.log')
+
+        label = 'shot:' + shot['id']
+        started = perf_counter()
+        folder = run.get('picture', label, dict(common, input=canonical(picture)), ('picture.mp4',),
+                         build, lambda path: verify_picture(path / 'picture.mp4', end - start, SIZE),
+                         retry=safe_retry)
+        run.j['stages'][label]['wall_seconds'] = round(perf_counter() - started, 2)
+        run.flush()
+        parts.append(folder / 'picture.mp4')
+
+    mixes = ([opening_mix] if full else []) + mix_chapters(
+        clocks, run, source, model, signatures(('v74_audio.py', 'render_v72.py', 'documentary_gemini_preview.py')))
+    counts = [s['end_frame'] - s['start_frame'] for s in master['shots']]
+    trace = dict(shots=[shot for row in opening + clocks for shot in row[-1]['shots']])
+    srt, chapter_marks, policy = captions_srt(cues), chapter_text(master), read(POLICY_PATH)
+    media_name = f'centralia_{chapter or "rebuild"}_preview.mp4'
+
+    def assemble(path):
+        joined, mix, media = (path / name for name in ('picture.mp4', 'mix.wav', media_name))
+        join_pictures(parts, counts, joined, SIZE)
+        join_waves(mixes, mix, master['duration_frames'])
+        encode_mux(path, media.name, joined, mix, policy)
+        findings = validate_mux(media, master, trace, PREVIEW, policy)
+        joined.unlink()
+        mix.unlink()
+        subtitles = media.with_suffix('.srt')
+        subtitles.write_text(srt, encoding='utf8', newline='\n')
+        chapters = path / 'chapters.txt'
+        chapters.write_text(chapter_marks, encoding='utf8', newline='\n')
+        save(path / 'review.json', dict(**evidence, media=file_entry(media, ROOT),
+             srt=file_entry(subtitles, ROOT), chapters=file_entry(chapters, ROOT),
+             caption_phrases=check_captions(subtitles, master['duration_frames']), findings=findings,
+             loudness=file_entry(path / 'loudness.json', ROOT), playback='pending'))
+
+    output = run.get('mux', 'rebuild-preview', dict(evidence=evidence, audio=[digest(p) for p in mixes],
+                     parts=[digest(p) for p in parts], srt=srt, policy=policy, trace=canonical(trace),
+                     media=media_name, code=signatures((Path(__file__).name, 'v75_mux.py', 'v75_qc.py',
+                         'documentary_prototype.py', 'run_lemo_reference_fixed.py'))),
+                     (media_name, Path(media_name).with_suffix('.srt').name, 'chapters.txt',
+                      'review.json', 'loudness.json', 'normalization.json'), assemble)
+    report = output / 'review.json'
+    run.finish(report, report)
+    print('PREVIEW:', output / media_name, '\nREPORT:', report, '\nRUN:', run.path, flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    for flag in ('check', 'prepare', 'render', '_worker'):
+        mode.add_argument('--' + flag, action='store_true')
+    parser.add_argument('--chapter')
+    parser.add_argument('--_prepare-only', action='store_true', help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    try:
+        doc = load_brief()
+        if args.chapter:
+            blocks = [c for c in doc['chapters'] if c['parent'] == args.chapter]
+            if not blocks:
+                raise ValueError(f'Unknown rebuild chapter: {args.chapter}')
+            doc = dict(doc, chapters=blocks)
+        if args.check:
+            node = node_path(ROOT)
+            clocks = [] if args.chapter else accepted_opening()[0]
+            for block in doc['chapters']:
+                story = chapter_story(doc, block)
+                data, cues = synthetic_clock(story, node)
+                checked_pictures([(block, story, None, data, cues, None)])
+                clocks.append((block, story, None, data, cues, None))
+            master, _ = whole_clock(clocks)
+            subprocess.run([node, '--check', TREATMENT], check=True)
+            print(f"CHECKED: {len(master['shots'])} shots, mixed saved/synthetic clock {master['duration']:.2f}s")
+        elif args._worker:
+            render(doc, args.chapter, args._prepare_only)
+        else:
+            with exclusive(ROOT / 'cache/v74'):
+                check_media_host()
+                preflight(ROOT, 'audio' if args.prepare else 'preview')
+                command = [sys.executable, '-B', str(Path(__file__).resolve()), '--_worker']
+                if args.chapter:
+                    command.extend(('--chapter', args.chapter))
+                if args.prepare:
+                    command.append('--_prepare-only')
+                return guarded_run(command, ROOT)
+    except (Deferred, KeyError, OSError, RuntimeError, ValueError, SafetyStop, subprocess.SubprocessError) as exc:
+        print(f'Centralia rebuild stopped: {exc}', file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
