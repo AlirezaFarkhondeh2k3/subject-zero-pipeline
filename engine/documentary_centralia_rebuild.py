@@ -31,13 +31,20 @@ from v76_production import captions_srt, verified
 BRIEF = OPENING_SLICE.with_name('centralia_rebuild.json')
 TREATMENT = Path(__file__).with_suffix('.mjs')
 FIELD_TREATMENT = TREATMENT.with_name('documentary_field_pilots.mjs')
+FIELD_STORY = TREATMENT.with_name('documentary_field_story.mjs')
+FIELD_ART = TREATMENT.with_name('documentary_field_art.mjs')
 RECORD_TREATMENT = TREATMENT.with_name('documentary_flannan_records.mjs')
 MODULES = (*SUPPORT, ART_SETS, ART_TREATMENT, TREATMENT.with_name('documentary_explanation.mjs'))
 DIAGRAMS = {'mine', 'pillar', 'trench', 'fill'}
 FIELD_DIAGRAMS = {'west_evidence', 'shore_change'}
 FIELD_SETS = {'island', 'lamp', 'landings_map', 'night', 'lake', 'canal', 'dust'}
 RECORD_SETS = {'slate', 'lookout'}
-FIELD_WINDOWS = {'field-pilot-v1': (55, 105), 'field-prototype-v1': (120, 180)}
+FIELD_STORY_PROFILE = 'field-story-v1'
+FIELD_WINDOWS = {'field-pilot-v1': (55, 105), 'field-prototype-v1': (120, 180),
+                 FIELD_STORY_PROFILE: (35, 105)}
+FIELD_STORY_LAYOUTS = {'island', 'lamp', 'night', 'lake', 'canal', 'dust'} | FIELD_DIAGRAMS
+FIELD_MOVES = {'boat': {'island'}, 'rocket': {'island'}, 'lantern': {'night'},
+               'flow': {'canal'}, 'dust': {'lake', 'dust'}}
 SETS = {'pit', 'rim', 'seam', 'street', 'room', 'lot', 'block', 'stoop', 'water',
         'clay', 'move', 'road', 'monitor', 'closed'}
 OPENING_HASH = 'redacted_historical_evidence'
@@ -97,8 +104,15 @@ def load_field_brief(path):
             or any(block['parent'] != block['id'] for block in chapters)):
         raise ValueError('A field pilot needs two to four distinct chapters')
     seen = set()
+    directed = doc['profile'] == FIELD_STORY_PROFILE
+    if directed and not all(isinstance(doc.get(key), str) and doc[key].strip()
+                            for key in ('question', 'payoff')):
+        raise ValueError('A field story needs a viewer question and payoff')
     for block in doc['chapters']:
         validate(chapter_story(doc, block))
+        if directed and not all(isinstance(block.get(key), str) and block[key].strip()
+                                for key in ('question', 'answer')):
+            raise ValueError(f"{block['id']}: a field story chapter needs a question and answer")
         for beat in block['scenes']:
             scene, layout = beat['scene'], beat['layout']
             ident = scene['id']
@@ -106,6 +120,10 @@ def load_field_brief(path):
                     or not beat['sources'] or not set(beat['sources']) <= doc['sources'].keys()
                     or beat.get('turn') or beat.get('labels')):
                 raise ValueError(f'{ident}: unsupported or unsourced field staging')
+            if directed:
+                validate_field_direction(beat)
+            elif 'direction' in beat:
+                raise ValueError(f'{ident}: use the field story profile for structured direction')
             seen.add(ident)
             required = {'slate': 'written', 'lookout': 'see'}.get(layout)
             if required and required not in beat.get('visual_cues', []):
@@ -116,9 +134,54 @@ def load_field_brief(path):
                 if scene['actors']:
                     raise ValueError(f'{ident}: keep the evidence diagram clear of the host')
                 validate_explanation(beat['explanation'], scene, beat['sources'])
+        if directed and not any('move' in b['direction'] or 'explanation' in b for b in block['scenes']):
+            raise ValueError(f"{block['id']}: stage a visible change in each chapter")
     if not doc['chapters'][0]['scenes'][0]['scene']['text'].startswith(doc['selected_hook']):
         raise ValueError('Opening narration must carry the selected hook')
     return doc
+
+
+def validate_field_direction(beat):
+    scene, layout = beat['scene'], beat['layout']
+    direction = beat.get('direction')
+    if (layout not in FIELD_STORY_LAYOUTS or not isinstance(direction, dict)
+            or not {'view', 'purpose'} <= direction.keys() <= {'view', 'purpose', 'move', 'hold'}
+            or not isinstance(direction['purpose'], str) or not direction['purpose'].strip()):
+        raise ValueError(f"{scene['id']}: expected supported field story direction")
+    view = direction['view']
+    if (not isinstance(view, list) or len(view) != 3 or any(type(n) not in (int, float) for n in view)
+            or not 1 <= view[2] <= 2
+            or not 960 / view[2] <= view[0] <= 1920 - 960 / view[2]
+            or not 540 / view[2] <= view[1] <= 1080 - 540 / view[2]):
+        raise ValueError(f"{scene['id']}: field view must stay inside the illustrated set")
+    if 'explanation' in beat:
+        if view != [960, 540, 1] or 'move' in direction or 'hold' in direction:
+            raise ValueError(f"{scene['id']}: keep the causal diagram on its own fixed clock and framing")
+        return
+    if 'move' not in direction:
+        if not isinstance(direction.get('hold'), str) or not direction['hold'].strip():
+            raise ValueError(f"{scene['id']}: describe the deliberate hold or stage a visible move")
+        return
+    move = direction['move']
+    fields = {'kind', 'cue', 'frames', 'from', 'to'}
+    if ('hold' in direction or not isinstance(move, dict) or not fields <= move.keys() <= fields | {'via'}
+            or not isinstance(move['kind'], str) or layout not in FIELD_MOVES.get(move['kind'], ())
+            or not isinstance(move['cue'], str) or not norm(move['cue'])
+            or type(move['frames']) is not int or not 12 <= move['frames'] <= 120):
+        raise ValueError(f"{scene['id']}: expected a supported, timed motion")
+    via = move.get('via', [])
+    if not isinstance(via, list) or len(via) > 4 or ('via' in move and move['kind'] != 'flow'):
+        raise ValueError(f"{scene['id']}: only water flow can use waypoints")
+    route = [move['from'], *via, move['to']]
+    if (any(not isinstance(point, list) or len(point) != 2
+            or any(type(n) not in (int, float) or not center - half / view[2] <= n <= center + half / view[2]
+                   for n, center, half in zip(point, view, (960, 540)))
+            for point in route) or move['from'] == move['to']):
+        raise ValueError(f"{scene['id']}: motion needs distinct on-screen endpoints")
+    if move['kind'] == 'flow' and any(a[0] >= b[0] for a, b in zip(route, route[1:])):
+        raise ValueError(f"{scene['id']}: stage the water route left to right")
+    if [norm(word) for word in scene['text'].split()].count(norm(move['cue'])) != 1:
+        raise ValueError(f"{scene['id']}: motion cue must uniquely identify a spoken word")
 
 
 def picture_for_shot(beat, shot, data, cues):
@@ -126,6 +189,10 @@ def picture_for_shot(beat, shot, data, cues):
     labels, turn = beat.get('labels', []), beat.get('turn')
     hit = beat['scene']['hit_word']
     words = [*beat.get('visual_cues', []), *(label['cue'] for label in labels)]
+    direction = beat.get('direction')
+    move = direction.get('move') if direction else None
+    if move:
+        words.append(move['cue'])
     if turn:
         words.append(turn['cue'])
     marks, highlight = {}, None
@@ -149,8 +216,18 @@ def picture_for_shot(beat, shot, data, cues):
                      if (norm(w['text']), w['a']) == highlight else {})) for w in cue['words']]))
     result = {**data, 'shots': [dict(shot, index=0)], 'duration_frames': end, 'duration': end / FPS,
               'hostCues': display, 'rebuild': dict(layout=beat['layout'], marks=marks, labels=labels, turn=turn)}
+    if direction:
+        result['rebuild']['direction'] = {**direction}
+    if move:
+        first = marks[move['cue']]
+        last = first + move['frames']
+        if last + 12 > end:
+            raise ValueError(f"{shot['id']}: motion needs twelve visible result frames")
+        result['rebuild']['direction']['move'] = dict(move, start_frame=first, end_frame=last)
     if 'explanation' in beat:
         result['explanation'] = explanation_clock(beat['explanation'], result)
+        if direction and beat['layout'] == 'west_evidence' and end - result['explanation']['result'] < 44:
+            raise ValueError(f"{shot['id']}: allow time for the wave and its held result")
     return result
 
 
@@ -223,7 +300,9 @@ def render(doc, chapter, prepare_only, brief=BRIEF, final_sha=None, field=False)
     size = f'{dimensions[0]}x{dimensions[1]}'
     full = chapter is None and not field
     opening, parts, opening_mix, opening_manifest = accepted_opening() if full else ([], [], None, None)
-    field_profile = 'field-prototype' if field and doc['profile'] == 'field-prototype-v1' else 'field'
+    directed = field and doc['profile'] == FIELD_STORY_PROFILE
+    field_profile = 'field-story' if directed else (
+        'field-prototype' if field and doc['profile'] == 'field-prototype-v1' else 'field')
     profile = (field_profile + ('-clock' if prepare_only else '-preview')) if field else (
         'rebuild-clock' if prepare_only else 'rebuild-full-final' if final_sha else (
         'rebuild-full' if full else 'rebuild-' + chapter))
@@ -244,6 +323,17 @@ def render(doc, chapter, prepare_only, brief=BRIEF, final_sha=None, field=False)
                     if 'explanation' in p],
                     chapter_clocks=[dict(block=block['id'], timeline=file_entry(path / 'timeline.json', ROOT))
                                     for block, _, path, *_ in clocks])
+    if directed:
+        evidence['direction'] = []
+        for picture, shot in zip(pictures, master['shots'], strict=True):
+            local = picture['shots'][0]
+            offset = shot['start_frame'] - local['start_frame']
+            direction = dict(picture['rebuild']['direction'])
+            if 'move' in direction:
+                move = direction['move']
+                direction['move'] = dict(move, start_frame=move['start_frame'] + offset,
+                                         end_frame=move['end_frame'] + offset)
+            evidence['direction'].append(dict(direction, shot=shot['id']))
     if prepare_only:
         folder = run.get('timeline', 'clock-report', evidence, ('clock.json',),
                          lambda path: save(path / 'clock.json', evidence))
@@ -257,6 +347,9 @@ def render(doc, chapter, prepare_only, brief=BRIEF, final_sha=None, field=False)
                   picture_code=picture_code_identity(), art=hashes(source, ('toon.js', 'chars.js')))
     treatment = FIELD_TREATMENT if field else TREATMENT
     modules = (*SUPPORT, TREATMENT.with_name('documentary_explanation.mjs')) if field else MODULES
+    if directed:
+        treatment = FIELD_STORY
+        modules = (*modules, FIELD_ART)
     jobs = [(picture, picture['shots'][0], {},
              RECORD_TREATMENT if field and picture['rebuild']['layout'] in RECORD_SETS else treatment, modules)
             for picture in pictures]
@@ -367,7 +460,8 @@ def main():
                 checked_pictures([(block, story, None, data, cues, None)])
                 clocks.append((block, story, None, data, cues, None))
             master, _ = whole_clock(clocks)
-            treatments = (FIELD_TREATMENT, RECORD_TREATMENT) if args.field_pilot else (TREATMENT,)
+            treatments = ((FIELD_STORY, FIELD_ART) if doc.get('profile') == FIELD_STORY_PROFILE else
+                          (FIELD_TREATMENT, RECORD_TREATMENT) if args.field_pilot else (TREATMENT,))
             for treatment in treatments:
                 subprocess.run([node, '--check', treatment], check=True)
             clock = 'synthetic' if args.field_pilot or args.chapter else 'mixed saved/synthetic'

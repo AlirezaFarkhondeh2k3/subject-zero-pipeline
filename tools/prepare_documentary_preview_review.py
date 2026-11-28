@@ -39,6 +39,26 @@ def explanation_positions(report, master_shots):
     return output
 
 
+def directed_positions(report, master_shots):
+    """Bind the frames a creative reviewer should inspect in the exact preview."""
+    directions = report['direction']
+    if [row['shot'] for row in directions] != list(master_shots):
+        raise ValueError('Picture direction must cover each parent shot in order')
+    output = []
+    for row in directions:
+        shot = master_shots[row['shot']]
+        start, end = shot['start_frame'], shot['end_frame']
+        samples = [start, (start + end) // 2, end - 1]
+        if 'move' in row:
+            move = row['move']
+            first, last = move['start_frame'], move['end_frame']
+            if not start <= first < last <= end - 12:
+                raise ValueError(f"{row['shot']}: directed motion is outside the parent shot")
+            samples = [max(start, first - 1), (first + last) // 2, last, end - 1]
+        output.append(dict(row, sample_frames=samples))
+    return output
+
+
 def final_record(path, preview_path, preview, binding):
     report = read(path)
     if (report['reviewed_preview'] != file_entry(preview_path, ROOT)
@@ -95,6 +115,8 @@ def prepare(parent_review, short_brief, spans, cover_frame, short_review=None,
     record = dict(schema=1, state='local_preview_review', parent_review=preview,
                   parent=refs, duration_frames=clock['duration_frames'],
                   explanations=explanation_positions(parent, shots))
+    if 'direction' in parent:
+        record['direction'] = directed_positions(parent, shots)
     cover_media = parent
     if parent_final:
         record['parent_final'] = final_record(parent_final, parent_review, parent,
