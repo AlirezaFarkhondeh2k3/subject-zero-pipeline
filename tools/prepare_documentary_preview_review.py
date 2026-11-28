@@ -102,11 +102,15 @@ def prepare(parent_review, short_brief, spans, cover_frame, short_review=None,
         cover_media = record['parent_final']
     if short_brief:
         episode = Episode(ROOT, read(short_brief))
-        short = episode.candidate('preview')
+        portrait = read(short_review) if short_review else None
+        if portrait and portrait['preview_base']['profile'] == 'audio':
+            from documentary_centralia_portrait import audio_candidate
+            short = audio_candidate(episode)
+        else:
+            short = episode.candidate('preview')
         link = dict(brief=file_entry(short_brief, ROOT), brief_sha256=episode.hashes['brief_sha256'],
                     candidate=short, source_spans=[shot for ident, shot in shots.items() if ident in spans])
-        if short_review:
-            portrait = read(short_review)
+        if portrait:
             if (portrait['brief'] != link['brief'] or portrait['preview_base'] != short
                     or portrait['frames'] != short['duration_frames']
                     or any(f['severity'] != 'warning' and f['status'] == 'fail' for f in portrait['findings'])):

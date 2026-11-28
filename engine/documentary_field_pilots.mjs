@@ -63,15 +63,30 @@ function lamp(ctx) {
     for (const x of [1038, 1290, 1495]) fill(ctx, '#4a4841', x, 174, 27, 342);
     shape(ctx, [[760, 664], [1665, 664], [1772, 784], [695, 784]], '#8e7457');
     fill(ctx, '#493c32', 695, 784, 1077, 55);
-    const glow = ctx.createRadialGradient(1262, 474, 10, 1262, 474, 241);
-    glow.addColorStop(0, '#e4c47880');
-    glow.addColorStop(1, '#e4c47800');
-    fill(ctx, glow, 1008, 233, 507, 482);
     fill(ctx, '#a08b6e', 1161, 648, 209, 29);
-    fill(ctx, '#c2b892', 1219, 468, 91, 166);
+    fill(ctx, '#87958d', 1219, 468, 91, 166);
     for (let y = 481; y < 632; y += 14) line(ctx, [[1222, y], [1307, y]], '#746d52', 3);
     shape(ctx, [[1209, 456], [1262, 408], [1320, 456]], '#726852');
+    label(ctx, 'Lamp prepared and unlit', 906, 276, 48, '#d0daca');
     texture(ctx, 218, '#a9966e34', 110, 842);
+}
+
+function landings(ctx, westCue) {
+    wash(ctx, [[0, '#324b56'], [.63, '#526e73'], [1, '#2d3a49']]);
+    texture(ctx, 686, '#91b4ad30', 185, 253);
+    shape(ctx, [[453, 723], [695, 432], [937, 340], [1199, 372], [1475, 547], [1441, 739],
+        [1031, 850], [653, 807]], '#7e8065');
+    line(ctx, [[601, 678], [789, 582], [967, 505], [1203, 552], [1376, 608]], '#c8b38f', 16);
+    lighthouse(ctx, 969, 503, .43, false);
+    label(ctx, 'East landing', 1411, 515, 54);
+    label(ctx, 'Gear in place', 1439, 572, 38, '#cbdccf');
+    line(ctx, [[1380, 574], [1356, 609]], '#cbdccf', 9);
+    if (westCue) {
+        label(ctx, 'West landing', 141, 576, 54);
+        label(ctx, 'Damage found', 147, 632, 38, '#ecc791');
+        line(ctx, [[448, 641], [601, 678]], '#ecc791', 9);
+    }
+    label(ctx, 'Illustrative orientation', 108, 210, 43);
 }
 
 function west(ctx, data, at) {
@@ -168,6 +183,7 @@ export function installTreatment(canvas, data, drawActors) {
         const seconds = (at - shot.start_frame) / data.fps;
         if (layout === 'west_evidence') west(ctx, data.explanation, at);
         else if (layout === 'shore_change') shoreline(ctx, data.explanation, at);
+        else if (layout === 'landings_map') landings(ctx, at >= data.rebuild.marks.torn);
         else if (layout === 'dust') desert(ctx, layout, seconds);
         else ctx.drawImage(base, 0, 0);
         drawActors(at, (x, y, scale) => {
@@ -177,7 +193,8 @@ export function installTreatment(canvas, data, drawActors) {
             ctx.fill();
         });
         vignette(ctx, canvas);
-        label(ctx, data.explanation ? 'ILLUSTRATIVE DIAGRAM' : 'ILLUSTRATIVE RECONSTRUCTION', 104, 76, 32);
+        const diagram = data.explanation || layout === 'landings_map';
+        label(ctx, diagram ? 'ILLUSTRATIVE DIAGRAM' : 'ILLUSTRATIVE RECONSTRUCTION', 104, 76, 32);
         const cue = data.hostCues.find(c => at >= c.start_frame && at < c.end_frame);
         if (cue) paintCaption(ctx, cue, at, W);
     };

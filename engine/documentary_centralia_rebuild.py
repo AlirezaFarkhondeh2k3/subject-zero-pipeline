@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 from time import perf_counter
+from urllib.parse import urlsplit
 
 from documentary_centralia_host import (ART_SETS, ART_TREATMENT, EXPLANATION_ART, EXPLANATION_SUPPORT,
                                        OPENING_SLICE, SOURCE_LEDGER, SUPPORT, opening_explanation, opening_picture)
@@ -33,7 +34,7 @@ FIELD_TREATMENT = TREATMENT.with_name('documentary_field_pilots.mjs')
 MODULES = (*SUPPORT, ART_SETS, ART_TREATMENT, TREATMENT.with_name('documentary_explanation.mjs'))
 DIAGRAMS = {'mine', 'pillar', 'trench', 'fill'}
 FIELD_DIAGRAMS = {'west_evidence', 'shore_change'}
-FIELD_SETS = {'island', 'lamp', 'night', 'lake', 'canal', 'dust'}
+FIELD_SETS = {'island', 'lamp', 'landings_map', 'night', 'lake', 'canal', 'dust'}
 SETS = {'pit', 'rim', 'seam', 'street', 'room', 'lot', 'block', 'stoop', 'water',
         'clay', 'move', 'road', 'monitor', 'closed'}
 OPENING_HASH = 'redacted_historical_evidence'
@@ -81,10 +82,17 @@ def load_brief(path=BRIEF):
 
 def load_field_brief(path):
     doc = read(path)
-    if doc.get('profile') != 'field-pilot-v1' or not doc.get('sources'):
+    sources = doc.get('sources')
+    if (doc.get('profile') != 'field-pilot-v1' or not isinstance(sources, dict) or not sources
+            or any(not isinstance(source, dict) or not isinstance(source.get('url'), str)
+                   or urlsplit(source['url']).scheme != 'https' or not urlsplit(source['url']).netloc
+                   or not isinstance(source.get('section'), str) or not source['section'].strip()
+                   for source in sources.values())):
         raise ValueError('Expected a sourced field-pilot-v1 brief')
-    if len(doc['chapters']) < 2:
-        raise ValueError('A field pilot needs at least two chapters')
+    chapters = doc['chapters']
+    if (not 2 <= len(chapters) <= 4 or len({block['id'] for block in chapters}) != len(chapters)
+            or any(block['parent'] != block['id'] for block in chapters)):
+        raise ValueError('A field pilot needs two to four distinct chapters')
     seen = set()
     for block in doc['chapters']:
         validate(chapter_story(doc, block))
@@ -349,7 +357,8 @@ def main():
                 clocks.append((block, story, None, data, cues, None))
             master, _ = whole_clock(clocks)
             subprocess.run([node, '--check', FIELD_TREATMENT if args.field_pilot else TREATMENT], check=True)
-            print(f"CHECKED: {len(master['shots'])} shots, mixed saved/synthetic clock {master['duration']:.2f}s")
+            clock = 'synthetic' if args.field_pilot or args.chapter else 'mixed saved/synthetic'
+            print(f"CHECKED: {len(master['shots'])} shots, {clock} clock {master['duration']:.2f}s")
         elif args._worker:
             render(doc, args.chapter, args._prepare_only, args.brief, args._final_sha, args.field_pilot)
         else:
