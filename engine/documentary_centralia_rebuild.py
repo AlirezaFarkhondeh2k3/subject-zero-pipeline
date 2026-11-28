@@ -309,13 +309,15 @@ def render(doc, chapter, prepare_only, brief=BRIEF, final_sha=None, field=False)
     full = chapter is None and not field and not toon
     opening, parts, opening_mix, opening_manifest = accepted_opening() if full else ([], [], None, None)
     directed = field and doc['profile'] == FIELD_STORY_PROFILE
-    field_profile = 'field-story' if directed else (
-        'field-prototype' if field and doc['profile'] == 'field-prototype-v1' else 'field')
-    profile = (field_profile + ('-clock' if prepare_only else '-preview')) if field else (
-        'rebuild-clock' if prepare_only else 'rebuild-full-final' if final_sha else (
-        'rebuild-full' if full else 'rebuild-' + chapter))
     if toon:
         profile = 'toon-' + ('clock' if prepare_only else 'final' if final_sha else 'preview')
+    elif field:
+        field_profile = 'field-story' if directed else (
+            'field-prototype' if doc['profile'] == 'field-prototype-v1' else 'field')
+        profile = field_profile + ('-clock' if prepare_only else '-preview')
+    else:
+        profile = ('rebuild-clock' if prepare_only else 'rebuild-full-final' if final_sha else
+                   'rebuild-full' if full else 'rebuild-' + chapter)
     run = Run(ROOT, doc, profile)
     model = voice_identity({})
     clocks = chapter_clocks(doc, run, node, model)

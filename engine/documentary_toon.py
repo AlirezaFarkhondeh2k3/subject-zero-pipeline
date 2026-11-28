@@ -13,6 +13,8 @@ TREATMENT = Path(__file__).with_suffix('.mjs')
 FORMATS = {'documentary': (420, 720), 'short': (30, 60)}
 SETS = {'street', 'archive', 'court', 'desk'}
 ERAS = {'gaslight', 'early', 'postwar', 'modern'}
+FEATURES = {'clinic', 'terrace', 'rail', 'car', 'shop', 'apartment', 'campus', 'fair', 'community'}
+EVIDENCE = {'letter', 'tickets', 'camera', 'receipt', 'file'}
 
 
 def load_toon_brief(path):
@@ -57,6 +59,9 @@ def load_toon_brief(path):
             if (layout not in SETS or art['era'] not in ERAS or not art['subject'].strip()
                     or len(art['subject']) > 30 or len(art['detail']) > 24):
                 raise ValueError(f'{ident}: unsupported set, era or on-screen evidence')
+            if (('feature' in art and (layout != 'street' or art['feature'] not in FEATURES))
+                    or ('object' in art and (layout != 'desk' or art['object'] not in EVIDENCE))):
+                raise ValueError(f'{ident}: unsupported feature or evidence object in this set')
             plan = beat.get('explanation')
             if (plan is None) != (layout != 'desk'):
                 raise ValueError(f'{ident}: stage causal evidence in a desk insert')

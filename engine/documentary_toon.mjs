@@ -34,7 +34,52 @@ function pane(ctx, x, y, w, h, color, lit = false) {
     box(ctx, '#77818a75', x - 10, y + h + 4, w + 20, 6);
 }
 
-function street(ctx, [sky, mist, brick, amber], era) {
+function streetFeature(ctx, feature, brick, amber) {
+    if (!feature) return;
+    if (feature === 'fair') {
+        for (let i = 0; i < 14; i++) {
+            const a = Math.PI / 2 + i * .45;
+            const x = 961 + Math.cos(a) * 118, y = 488 + Math.sin(a) * 118;
+            line(ctx, [[961, 488], [x, y]], '#543f48', 5);
+            oval(ctx, amber, x, y, 9, 9);
+        }
+        line(ctx, [[867, 669], [961, 488], [1060, 669]], '#323144', 10);
+        return;
+    }
+    if (feature === 'car') {
+        shape(ctx, [[968, 718], [1005, 669], [1073, 645], [1183, 645], [1238, 700], [1272, 712],
+            [1280, 761], [948, 761]], '#382b3b');
+        shape(ctx, [[1029, 689], [1083, 656], [1178, 657], [1214, 692]], '#6d839e');
+        for (const x of [996, 1234]) oval(ctx, ink, x, 757, 23, 26);
+        line(ctx, [[951, 716], [973, 719]], '#ecc7a0', 9);
+        return;
+    }
+    const shop = feature === 'shop' || feature === 'community';
+    const terrace = feature === 'terrace' || feature === 'apartment';
+    const rail = feature === 'rail';
+    const x = rail ? 928 : 1030;
+    const y = terrace ? 320 : 438;
+    box(ctx, '#272734', x - 12, y, 288, 666 - y);
+    box(ctx, gradient(ctx, x, 0, x + 270, 0, [brick, '#202537']), x, y + 9, 269, 655 - y);
+    box(ctx, '#232837', x - 18, y - 12, 298, 22);
+    for (let i = 0; i < 5; i++) line(ctx, [[x, y + 34 + i * 37], [x + 270, y + 34 + i * 37]], '#c495842c', 4);
+    if (shop || rail) {
+        pane(ctx, x + 22, y + 70, 133, 116, '#d8a780', true);
+        for (let i = 0; i < 6; i++) box(ctx, '#927b786c', x + 31 + i * 18, y + 149, 10, 28);
+        shape(ctx, [[x - 13, y + 45], [x + 270, y + 45], [x + 292, y + 78], [x - 18, y + 78]], '#6e5668');
+    } else {
+        pane(ctx, x + 36, y + 51, 67, terrace ? 75 : 109, '#54708a');
+        pane(ctx, x + 142, y + 52, 64, terrace ? 75 : 109, '#b48669', true);
+    }
+    const door = x + (terrace ? 115 : 186);
+    box(ctx, ink, door - 10, 571, 75, 92);
+    box(ctx, '#48586a', door, 579, 55, 82);
+    pane(ctx, door + 6, 585, 44, 30, '#d69f76', true);
+    for (const wide of [6, 14, 22]) box(ctx, '#252737', door - wide, 660 + wide, 57 + 2 * wide, 7);
+    glow(ctx, door + 23, 611, 118, `${amber}53`);
+}
+
+function street(ctx, [sky, mist, brick, amber], era, feature) {
     box(ctx, gradient(ctx, 0, 0, 0, 705, [sky, mist]), 0, 0, W, H);
     for (let i = 0; i < 26; i++) {
         const x = (i * 173) % W, height = 80 + i * 53 % 156;
@@ -87,6 +132,7 @@ function street(ctx, [sky, mist, brick, amber], era) {
         oval(ctx, ink, 1513, 860, 32, 36);
         oval(ctx, ink, 1779, 860, 32, 36);
     }
+    streetFeature(ctx, feature, brick, amber);
     shape(ctx, [[0, 904], [219, 858], [291, H], [0, H]], ink);
     shape(ctx, [[W, 895], [1691, 886], [1629, H], [W, H]], ink);
 }
@@ -157,25 +203,57 @@ function desk(ctx, colors) {
     shape(ctx, [[1215, 126], [1295, 126], [1328, 187], [1179, 187]], '#475e51');
     line(ctx, [[1179, 187], [1328, 187]], amber, 8);
     glow(ctx, 1138, 385, 485, `${amber}5a`);
-    oval(ctx, '#180f1da0', 961, 783, 444, 37);
 }
 
 function sheet(ctx, x, y, w, h, color, heading) {
     box(ctx, '#1b172778', x + 9, y + 11, w, h);
     box(ctx, color, x, y, w, h);
-    if (heading) label(ctx, heading, x + 22, y + 49, 27, '#39354a');
+    if (heading) label(ctx, heading, x + 22, y + 49, Math.min(27, (w - 50) / (heading.length * .58)), '#39354a');
     for (let i = 0; i < 8; i++) {
-        box(ctx, '#52414b45', x + 23, y + 69 + i * 14, w - 54 - (i * 38 % 83), 3);
+        const row = y + 69 + i * 14;
+        if (row < y + h - 8) box(ctx, '#52414b45', x + 23, row, Math.max(6, w - 54 - (i * 38 % 83)), 3);
     }
 }
 
-function evidence(ctx, {subject, detail}, clock, at) {
+function evidenceObject(ctx, type, progress) {
+    if (!type || !progress) return;
+    ctx.save();
+    ctx.translate(167 + 57 * progress, 126);
+    ctx.rotate(.12);
+    if (type === 'letter') {
+        box(ctx, '#372b37a0', -41, -7, 120, 68);
+        box(ctx, '#c29b78', -46, -16, 122, 70);
+        line(ctx, [[-44, -14], [16, 25], [71, -14]], '#795762', 4);
+        oval(ctx, '#884b4f', 14, 25, 13, 12);
+    } else if (type === 'camera') {
+        box(ctx, '#2d2c3a', -49, -30, 127, 71);
+        box(ctx, '#6b6a77', -49, -31, 127, 20);
+        box(ctx, '#353440', -28, -45, 31, 15);
+        oval(ctx, '#8492ab', 22, 6, 34, 30);
+        oval(ctx, '#304258', 22, 6, 24, 21);
+        oval(ctx, '#afcfdf8c', 14, 0, 12, 7);
+    } else if (type === 'tickets' || type === 'receipt') {
+        sheet(ctx, -40, -38, 118, 99, '#ebcf96', type === 'tickets' ? 'RAIL' : 'FILM');
+        if (type === 'receipt') {
+            oval(ctx, '#775339', 64, 46, 22, 16);
+            oval(ctx, '#b99767', 64, 41, 17, 9);
+        }
+    } else {
+        box(ctx, '#352d3db0', -37, -6, 118, 58);
+        box(ctx, '#7a86a0', -44, -12, 118, 58);
+        box(ctx, '#c3b3ab', -35, -8, 95, 12);
+    }
+    ctx.restore();
+}
+
+function evidence(ctx, {subject, detail, object}, clock, at) {
     const open = ease(stepProgress(at, clock.reveal - 1, clock.reveal + 15));
     const compare = ease(stepProgress(at, clock.action - 1, clock.action + 15));
     const focus = ease(stepProgress(at, clock.result - 1, clock.result + 13));
     ctx.save();
     ctx.translate(955, 536);
     ctx.rotate(-.076);
+    box(ctx, '#1a122487', -236, -123, 490, 304);
     box(ctx, '#241d2b', -242, -132, 485, 302);
     box(ctx, '#987256', -243, -144, 474, 298);
     box(ctx, '#b2936a', -245, -173, 166, 47);
@@ -186,6 +264,7 @@ function evidence(ctx, {subject, detail}, clock, at) {
         line(ctx, [[27, 79], [222, 79]], '#b4584e', 6);
         ctx.globalAlpha = 1;
     }
+    evidenceObject(ctx, object, focus);
     ctx.restore();
 }
 
@@ -199,13 +278,13 @@ export function installTreatment(canvas, data, drawActors) {
     plate.width = W;
     plate.height = H;
     const base = plate.getContext('2d');
-    if (layout === 'street') street(base, colors, toon.era);
+    if (layout === 'street') street(base, colors, toon.era, toon.feature);
     else if (insert) desk(base, colors);
     else room(base, colors, layout === 'court');
     window.render = time => {
         const at = Math.max(shot.start_frame, Math.min(shot.end_frame - 1, Math.round(time * data.fps)));
         const tick = (at - shot.start_frame) / data.fps;
-        const scale = Math.max(canvas.width / W, canvas.height / H);
+        const scale = Math.max(canvas.width / W, canvas.height / H) * (insert && !portrait ? 1.22 : 1);
         ctx.save();
         ctx.translate((canvas.width - W * scale) / 2, (canvas.height - H * scale) / 2);
         ctx.scale(scale, scale);
