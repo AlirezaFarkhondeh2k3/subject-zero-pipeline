@@ -7,12 +7,13 @@ import subprocess
 import sys
 from time import perf_counter
 
-from documentary_centralia_host import (ART_SETS, ART_TREATMENT, OPENING_SLICE, SIZE, SOURCE_LEDGER, SUPPORT)
+from documentary_centralia_host import (ART_SETS, ART_TREATMENT, EXPLANATION_ART, EXPLANATION_SUPPORT,
+                                       OPENING_SLICE, SOURCE_LEDGER, SUPPORT, opening_explanation, opening_picture)
 from documentary_explanation import explanation_clock, validate_explanation
 from documentary_gemini_preview import accepted_stage, join_waves, mix_chapters, whole_clock
 from documentary_prototype import (FPS, PREVIEW, ROOT, chapter_clocks, chapter_story, chapter_text,
                                    synthetic_clock, validate_mux)
-from landscape_comparison import prepare_landscape_film
+from landscape_comparison import CANVAS, prepare_landscape_film
 from production_queue import Deferred, check_media_host
 from release_qc import check_captions
 from v4_cache import digest, exclusive, read, save
@@ -33,10 +34,13 @@ DIAGRAMS = {'mine', 'pillar', 'trench', 'fill'}
 SETS = {'pit', 'rim', 'seam', 'street', 'room', 'lot', 'block', 'stoop', 'water',
         'clay', 'move', 'road', 'monitor', 'closed'}
 OPENING_HASH = 'redacted_historical_evidence'
+# Retain the verified preview keys when adding another output profile. Bump
+# this recipe if the browser assembly or interpretation of picture inputs changes.
+PICTURE_ASSEMBLY = 'redacted_historical_evidence'
 
 
-def load_brief():
-    doc = read(BRIEF)
+def load_brief(path=BRIEF):
+    doc = read(path)
     ledger = read(SOURCE_LEDGER)
     sources = {s['id'] for c in ledger['chapters'] for b in c['blocks'] for s in b['shots']
                if s['evidence'] and all(ref.split(':', 1)[0] in ledger['sources'] for ref in s['evidence'])}
@@ -134,12 +138,48 @@ def checked_pictures(clocks):
             for beat, shot in zip(block['scenes'], data['shots'], strict=True)]
 
 
-def render(doc, chapter, prepare_only):
+def approved_preview(doc, brief, sha256):
+    path = ROOT / 'cache/v75/runs' / doc['id'] / canonical(doc) / 'rebuild-full/run.json'
+    journal = read(path)
+    if journal['state'] != 'complete':
+        raise ValueError('Complete and review the exact full preview before rendering 1080p')
+    reference = journal['manifest']
+    report = read(verified(ROOT, reference))
+    if report['media']['sha256'] != sha256 or report['brief'] != file_entry(brief, ROOT):
+        raise ValueError('The supplied SHA-256 must match the current full preview and brief')
+    for name in ('media', 'srt', 'chapters', 'sources'):
+        verified(ROOT, report[name])
+    return reference
+
+
+def opening_jobs(opening, reference):
+    _, story, _, data, cues, _ = opening[0]
+    review = read(verified(ROOT, reference))
+    verified(ROOT, review['explanation'])
+    doc = read(OPENING_SLICE)
+    picture = opening_picture(doc, data, cues)
+    marks = explanation_clock(opening_explanation(doc), data)
+    if marks != review['explanation_frames'] or picture['hostMarks'] != review['visual_cues']:
+        raise ValueError('The full-resolution opening must preserve the exact reviewed cue timing')
+    modules = (*SUPPORT, ART_SETS)
+    for shot in data['shots']:
+        if shot['id'] == marks['shot']:
+            yield dict(picture, explanation=marks), shot, story, EXPLANATION_ART, (*modules, *EXPLANATION_SUPPORT)
+        else:
+            yield picture, shot, story, ART_TREATMENT, modules
+
+
+def render(doc, chapter, prepare_only, brief=BRIEF, final_sha=None):
     require_owned_worker()
-    source, bench, node = preflight(ROOT, 'audio' if prepare_only else 'preview')
+    preview_reference = approved_preview(doc, brief, final_sha) if final_sha else None
+    media_profile = 'audio' if prepare_only else 'final' if final_sha else 'preview'
+    source, bench, node = preflight(ROOT, media_profile)
+    dimensions = CANVAS if final_sha else PREVIEW
+    size = f'{dimensions[0]}x{dimensions[1]}'
     full = chapter is None
     opening, parts, opening_mix, opening_manifest = accepted_opening() if full else ([], [], None, None)
-    profile = 'rebuild-clock' if prepare_only else 'rebuild-full' if full else 'rebuild-' + chapter
+    profile = 'rebuild-clock' if prepare_only else 'rebuild-full-final' if final_sha else (
+        'rebuild-full' if full else 'rebuild-' + chapter)
     run = Run(ROOT, doc, profile)
     model = voice_identity({})
     clocks = chapter_clocks(doc, run, node, model)
@@ -148,7 +188,7 @@ def render(doc, chapter, prepare_only):
     print(f"NATIVE: {master['duration']:.3f}s, {len(master['shots'])} shots", flush=True)
     if full and not 420 * FPS <= master['duration_frames'] <= 720 * FPS:
         raise ValueError('Full documentary clock must be between 7 and 12 minutes')
-    evidence = dict(brief=file_entry(BRIEF, ROOT), sources=file_entry(SOURCE_LEDGER, ROOT),
+    evidence = dict(brief=file_entry(brief, ROOT), sources=file_entry(SOURCE_LEDGER, ROOT),
                     opening=opening_manifest, clock=master, explanations=[p['explanation'] for p in pictures
                     if 'explanation' in p],
                     chapter_clocks=[dict(block=block['id'], timeline=file_entry(path / 'timeline.json', ROOT))
@@ -159,17 +199,23 @@ def render(doc, chapter, prepare_only):
         run.finish(folder / 'clock.json', folder / 'clock.json')
         print('REPORT:', folder / 'clock.json', flush=True)
         return
-    runtime = runtime_identity(bench, node, ROOT, 'preview')
-    picture_code = signatures((Path(__file__).name, TREATMENT.name, *(p.name for p in MODULES),
-                               'landscape_comparison.py'))
-    common = dict(code=picture_code, size=SIZE, runtime=runtime,
+    if preview_reference:
+        evidence['reviewed_preview'] = preview_reference
+    runtime = runtime_identity(bench, node, ROOT, media_profile)
+    common = dict(size=size, runtime=runtime,
                   picture_code=picture_code_identity(), art=hashes(source, ('toon.js', 'chars.js')))
-    for picture in pictures:
-        shot, = picture['shots']
+    jobs = [(picture, picture['shots'][0], {}, TREATMENT, MODULES) for picture in pictures]
+    if final_sha:
+        jobs = [*opening_jobs(opening, opening_manifest), *jobs]
+        parts = []
+    for picture, shot, story, treatment, modules in jobs:
         start, end = shot['start_frame'], shot['end_frame']
+        picture_code = {Path(__file__).name: PICTURE_ASSEMBLY, **signatures(
+            (treatment.name, *(p.name for p in modules), 'landscape_comparison.py'))}
 
         def build(path):
-            film = prepare_landscape_film(source, path / 'film', picture, {}, treatments=TREATMENT, actor_layer=True)
+            film = prepare_landscape_film(source, path / 'film', picture, story, size=dimensions,
+                                          treatments=treatment, actor_layer=True)
             main = film / 'main.js'
             script = main.read_text(encoding='utf8')
             initial_draw = 'kinoCaption(t);};window.render(0);'
@@ -177,17 +223,20 @@ def render(doc, chapter, prepare_only):
                 raise ValueError('The base renderer must initialize at the first frame in the shot clock')
             main.write_text(script.replace(initial_draw, f'kinoCaption(t);}};window.render({start}/24);'),
                             encoding='utf8')
-            for module in MODULES:
+            for module in modules:
                 shutil.copyfile(module, film / module.name)
             wrap_chunk(film, start, end)
-            render_chunk_command([node, bench / 'core/render/video.mjs', film, '--size', SIZE,
+            render_chunk_command([node, bench / 'core/render/video.mjs', film, '--size', size,
                                   '--fps', str(FPS), '--workers', '1', '--out', path / 'picture.mp4'],
                                  bench, path / 'render.stderr.log')
 
         label = 'shot:' + shot['id']
         started = perf_counter()
-        folder = run.get('picture', label, dict(common, input=canonical(picture)), ('picture.mp4',),
-                         build, lambda path: verify_picture(path / 'picture.mp4', end - start, SIZE),
+        inputs = dict(common, code=picture_code, input=canonical(picture))
+        if final_sha:
+            inputs.update(start=start, end=end)
+        folder = run.get('picture', label, inputs, ('picture.mp4',),
+                         build, lambda path: verify_picture(path / 'picture.mp4', end - start, size),
                          retry=safe_retry)
         run.j['stages'][label]['wall_seconds'] = round(perf_counter() - started, 2)
         run.flush()
@@ -198,14 +247,14 @@ def render(doc, chapter, prepare_only):
     counts = [s['end_frame'] - s['start_frame'] for s in master['shots']]
     trace = dict(shots=[shot for row in opening + clocks for shot in row[-1]['shots']])
     srt, chapter_marks, policy = captions_srt(cues), chapter_text(master), read(POLICY_PATH)
-    media_name = f'centralia_{chapter or "rebuild"}_preview.mp4'
+    media_name = f'centralia_{chapter or "rebuild"}_{"final" if final_sha else "preview"}.mp4'
 
     def assemble(path):
         joined, mix, media = (path / name for name in ('picture.mp4', 'mix.wav', media_name))
-        join_pictures(parts, counts, joined, SIZE)
+        join_pictures(parts, counts, joined, size)
         join_waves(mixes, mix, master['duration_frames'])
         encode_mux(path, media.name, joined, mix, policy)
-        findings = validate_mux(media, master, trace, PREVIEW, policy)
+        findings = validate_mux(media, master, trace, dimensions, policy)
         joined.unlink()
         mix.unlink()
         subtitles = media.with_suffix('.srt')
@@ -217,7 +266,7 @@ def render(doc, chapter, prepare_only):
              caption_phrases=check_captions(subtitles, master['duration_frames']), findings=findings,
              loudness=file_entry(path / 'loudness.json', ROOT), playback='pending'))
 
-    output = run.get('mux', 'rebuild-preview', dict(evidence=evidence, audio=[digest(p) for p in mixes],
+    output = run.get('mux', 'rebuild-media', dict(evidence=evidence, audio=[digest(p) for p in mixes],
                      parts=[digest(p) for p in parts], srt=srt, policy=policy, trace=canonical(trace),
                      media=media_name, code=signatures((Path(__file__).name, 'v75_mux.py', 'v75_qc.py',
                          'documentary_prototype.py', 'run_lemo_reference_fixed.py'))),
@@ -225,7 +274,8 @@ def render(doc, chapter, prepare_only):
                       'review.json', 'loudness.json', 'normalization.json'), assemble)
     report = output / 'review.json'
     run.finish(report, report)
-    print('PREVIEW:', output / media_name, '\nREPORT:', report, '\nRUN:', run.path, flush=True)
+    print('FINAL:' if final_sha else 'PREVIEW:', output / media_name,
+          '\nREPORT:', report, '\nRUN:', run.path, flush=True)
 
 
 def main():
@@ -233,11 +283,17 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     for flag in ('check', 'prepare', 'render', '_worker'):
         mode.add_argument('--' + flag, action='store_true')
+    mode.add_argument('--final', metavar='PREVIEW_SHA256', help='Render 1080p from the reviewed full preview')
+    parser.add_argument('--brief', type=Path, default=BRIEF)
     parser.add_argument('--chapter')
     parser.add_argument('--_prepare-only', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--_final-sha', help=argparse.SUPPRESS)
     args = parser.parse_args()
     try:
-        doc = load_brief()
+        args.brief = args.brief.resolve()
+        doc = load_brief(args.brief)
+        if args.chapter and (args.final or args._final_sha):
+            raise ValueError('Full-resolution rendering requires the complete documentary')
         if args.chapter:
             blocks = [c for c in doc['chapters'] if c['parent'] == args.chapter]
             if not blocks:
@@ -255,16 +311,21 @@ def main():
             subprocess.run([node, '--check', TREATMENT], check=True)
             print(f"CHECKED: {len(master['shots'])} shots, mixed saved/synthetic clock {master['duration']:.2f}s")
         elif args._worker:
-            render(doc, args.chapter, args._prepare_only)
+            render(doc, args.chapter, args._prepare_only, args.brief, args._final_sha)
         else:
+            if args.final:
+                approved_preview(doc, args.brief, args.final)
             with exclusive(ROOT / 'cache/v74'):
                 check_media_host()
-                preflight(ROOT, 'audio' if args.prepare else 'preview')
-                command = [sys.executable, '-B', str(Path(__file__).resolve()), '--_worker']
+                preflight(ROOT, 'audio' if args.prepare else 'final' if args.final else 'preview')
+                command = [sys.executable, '-B', str(Path(__file__).resolve()), '--_worker',
+                           '--brief', str(args.brief)]
                 if args.chapter:
                     command.extend(('--chapter', args.chapter))
                 if args.prepare:
                     command.append('--_prepare-only')
+                if args.final:
+                    command.extend(('--_final-sha', args.final))
                 return guarded_run(command, ROOT)
     except (Deferred, KeyError, OSError, RuntimeError, ValueError, SafetyStop, subprocess.SubprocessError) as exc:
         print(f'Centralia rebuild stopped: {exc}', file=sys.stderr)

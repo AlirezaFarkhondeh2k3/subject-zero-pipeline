@@ -38,7 +38,7 @@ def explanation_positions(report, master_shots):
     return output
 
 
-def prepare(parent_review, short_brief, spans, cover_frame):
+def prepare(parent_review, short_brief, spans, cover_frame, short_review=None):
     parent = read(parent_review)
     refs = {name: parent[name] for name in ('media', 'srt', 'chapters', 'brief', 'sources', 'loudness')}
     paths = {name: verified(ROOT, ref) for name, ref in refs.items()}
@@ -56,9 +56,21 @@ def prepare(parent_review, short_brief, spans, cover_frame):
     if short_brief:
         episode = Episode(ROOT, read(short_brief))
         short = episode.candidate('preview')
-        record['short'] = dict(brief=file_entry(short_brief, ROOT), brief_sha256=episode.hashes['brief_sha256'],
-                               candidate=short, source_spans=[shot for ident, shot in shots.items()
-                                                              if ident in spans])
+        link = dict(brief=file_entry(short_brief, ROOT), brief_sha256=episode.hashes['brief_sha256'],
+                    candidate=short, source_spans=[shot for ident, shot in shots.items() if ident in spans])
+        if short_review:
+            portrait = read(short_review)
+            if (portrait['brief'] != link['brief'] or portrait['preview_base'] != short
+                    or portrait['frames'] != short['duration_frames']
+                    or any(f['severity'] != 'warning' and f['status'] == 'fail' for f in portrait['findings'])):
+                raise ValueError('The portrait review must bind the same native Short candidate')
+            for name in ('media', 'srt', 'sources', 'loudness', 'mix'):
+                verified(ROOT, portrait[name])
+            if check_captions(verified(ROOT, portrait['srt']), portrait['frames']) != portrait['caption_phrases']:
+                raise ValueError('The portrait caption count differs from its review')
+            link['portrait'] = dict(report=file_entry(short_review, ROOT), media=portrait['media'],
+                                    srt=portrait['srt'])
+        record['short'] = link
     folder = ROOT / 'output/documentary_review' / canonical(dict(record, cover_frame=cover_frame))
     folder.mkdir(parents=True, exist_ok=True)
     if cover_frame is not None:
@@ -77,14 +89,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('parent_review', type=Path)
     parser.add_argument('--short-brief', type=Path)
+    parser.add_argument('--short-review', type=Path, help='Attach a verified documentary portrait variant')
     parser.add_argument('--span', action='append', default=[])
     parser.add_argument('--cover-frame', type=int)
     args = parser.parse_args()
-    if bool(args.short_brief) != bool(args.span):
+    if bool(args.short_brief) != bool(args.span) or (args.short_review and not args.short_brief):
         parser.error('A linked Short requires its brief and at least one parent shot span')
     try:
         with exclusive(ROOT / 'cache/v74'):
-            prepare(args.parent_review, args.short_brief, args.span, args.cover_frame)
+            prepare(args.parent_review, args.short_brief, args.span, args.cover_frame, args.short_review)
     except (OSError, ValueError, RuntimeError, KeyError, StopIteration) as exc:
         print(f'Preview review stopped: {exc}', file=sys.stderr)
         return 1
