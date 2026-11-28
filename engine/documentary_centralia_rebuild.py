@@ -31,10 +31,13 @@ from v76_production import captions_srt, verified
 BRIEF = OPENING_SLICE.with_name('centralia_rebuild.json')
 TREATMENT = Path(__file__).with_suffix('.mjs')
 FIELD_TREATMENT = TREATMENT.with_name('documentary_field_pilots.mjs')
+RECORD_TREATMENT = TREATMENT.with_name('documentary_flannan_records.mjs')
 MODULES = (*SUPPORT, ART_SETS, ART_TREATMENT, TREATMENT.with_name('documentary_explanation.mjs'))
 DIAGRAMS = {'mine', 'pillar', 'trench', 'fill'}
 FIELD_DIAGRAMS = {'west_evidence', 'shore_change'}
 FIELD_SETS = {'island', 'lamp', 'landings_map', 'night', 'lake', 'canal', 'dust'}
+RECORD_SETS = {'slate', 'lookout'}
+FIELD_WINDOWS = {'field-pilot-v1': (55, 105), 'field-prototype-v1': (120, 180)}
 SETS = {'pit', 'rim', 'seam', 'street', 'room', 'lot', 'block', 'stoop', 'water',
         'clay', 'move', 'road', 'monitor', 'closed'}
 OPENING_HASH = 'redacted_historical_evidence'
@@ -83,12 +86,12 @@ def load_brief(path=BRIEF):
 def load_field_brief(path):
     doc = read(path)
     sources = doc.get('sources')
-    if (doc.get('profile') != 'field-pilot-v1' or not isinstance(sources, dict) or not sources
+    if (doc.get('profile') not in FIELD_WINDOWS or not isinstance(sources, dict) or not sources
             or any(not isinstance(source, dict) or not isinstance(source.get('url'), str)
                    or urlsplit(source['url']).scheme != 'https' or not urlsplit(source['url']).netloc
                    or not isinstance(source.get('section'), str) or not source['section'].strip()
                    for source in sources.values())):
-        raise ValueError('Expected a sourced field-pilot-v1 brief')
+        raise ValueError('Expected a sourced field documentary brief')
     chapters = doc['chapters']
     if (not 2 <= len(chapters) <= 4 or len({block['id'] for block in chapters}) != len(chapters)
             or any(block['parent'] != block['id'] for block in chapters)):
@@ -99,11 +102,14 @@ def load_field_brief(path):
         for beat in block['scenes']:
             scene, layout = beat['scene'], beat['layout']
             ident = scene['id']
-            if (ident in seen or layout not in FIELD_SETS | FIELD_DIAGRAMS or not beat['picture'].strip()
+            if (ident in seen or layout not in FIELD_SETS | FIELD_DIAGRAMS | RECORD_SETS or not beat['picture'].strip()
                     or not beat['sources'] or not set(beat['sources']) <= doc['sources'].keys()
                     or beat.get('turn') or beat.get('labels')):
                 raise ValueError(f'{ident}: unsupported or unsourced field staging')
             seen.add(ident)
+            required = {'slate': 'written', 'lookout': 'see'}.get(layout)
+            if required and required not in beat.get('visual_cues', []):
+                raise ValueError(f'{ident}: record staging needs a {required} cue')
             if ('explanation' in beat) != (layout in FIELD_DIAGRAMS):
                 raise ValueError(f'{ident}: a field diagram requires an explanation contract')
             if 'explanation' in beat:
@@ -217,7 +223,8 @@ def render(doc, chapter, prepare_only, brief=BRIEF, final_sha=None, field=False)
     size = f'{dimensions[0]}x{dimensions[1]}'
     full = chapter is None and not field
     opening, parts, opening_mix, opening_manifest = accepted_opening() if full else ([], [], None, None)
-    profile = ('field-clock' if prepare_only else 'field-preview') if field else (
+    field_profile = 'field-prototype' if field and doc['profile'] == 'field-prototype-v1' else 'field'
+    profile = (field_profile + ('-clock' if prepare_only else '-preview')) if field else (
         'rebuild-clock' if prepare_only else 'rebuild-full-final' if final_sha else (
         'rebuild-full' if full else 'rebuild-' + chapter))
     run = Run(ROOT, doc, profile)
@@ -228,8 +235,10 @@ def render(doc, chapter, prepare_only, brief=BRIEF, final_sha=None, field=False)
     print(f"NATIVE: {master['duration']:.3f}s, {len(master['shots'])} shots", flush=True)
     if full and not 420 * FPS <= master['duration_frames'] <= 720 * FPS:
         raise ValueError('Full documentary clock must be between 7 and 12 minutes')
-    if field and not 55 * FPS <= master['duration_frames'] <= 105 * FPS:
-        raise ValueError('Field-pilot clock must be between 55 and 105 seconds')
+    if field:
+        low, high = FIELD_WINDOWS[doc['profile']]
+        if not low * FPS <= master['duration_frames'] <= high * FPS:
+            raise ValueError(f'Field documentary clock must be between {low} and {high} seconds')
     evidence = dict(brief=file_entry(brief, ROOT), sources=file_entry(brief if field else SOURCE_LEDGER, ROOT),
                     opening=opening_manifest, clock=master, explanations=[p['explanation'] for p in pictures
                     if 'explanation' in p],
@@ -248,7 +257,9 @@ def render(doc, chapter, prepare_only, brief=BRIEF, final_sha=None, field=False)
                   picture_code=picture_code_identity(), art=hashes(source, ('toon.js', 'chars.js')))
     treatment = FIELD_TREATMENT if field else TREATMENT
     modules = (*SUPPORT, TREATMENT.with_name('documentary_explanation.mjs')) if field else MODULES
-    jobs = [(picture, picture['shots'][0], {}, treatment, modules) for picture in pictures]
+    jobs = [(picture, picture['shots'][0], {},
+             RECORD_TREATMENT if field and picture['rebuild']['layout'] in RECORD_SETS else treatment, modules)
+            for picture in pictures]
     if final_sha:
         jobs = [*opening_jobs(opening, opening_manifest), *jobs]
         parts = []
@@ -339,7 +350,7 @@ def main():
         args.brief = args.brief.resolve()
         doc = load_field_brief(args.brief) if args.field_pilot else load_brief(args.brief)
         if args.field_pilot and (args.chapter or args.final or args._final_sha):
-            raise ValueError('Field pilots run as bounded previews')
+            raise ValueError('Field documentaries run as bounded previews')
         if args.chapter and (args.final or args._final_sha):
             raise ValueError('Full-resolution rendering requires the complete documentary')
         if args.chapter:
@@ -356,7 +367,9 @@ def main():
                 checked_pictures([(block, story, None, data, cues, None)])
                 clocks.append((block, story, None, data, cues, None))
             master, _ = whole_clock(clocks)
-            subprocess.run([node, '--check', FIELD_TREATMENT if args.field_pilot else TREATMENT], check=True)
+            treatments = (FIELD_TREATMENT, RECORD_TREATMENT) if args.field_pilot else (TREATMENT,)
+            for treatment in treatments:
+                subprocess.run([node, '--check', treatment], check=True)
             clock = 'synthetic' if args.field_pilot or args.chapter else 'mixed saved/synthetic'
             print(f"CHECKED: {len(master['shots'])} shots, {clock} clock {master['duration']:.2f}s")
         elif args._worker:
