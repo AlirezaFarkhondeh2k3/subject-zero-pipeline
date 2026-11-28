@@ -12,9 +12,38 @@ from youtube_oauth import Vault, dpapi, refresh
 from youtube_private import Upload, release_identity
 
 
+def verify_portrait_lineage(root, intake, manifest):
+    """Bind the custom picture treatment to its native clock and approved parent."""
+    bundle = load(verified(root, intake['lineage']))
+    short = bundle['short']
+    portrait = short['portrait_final']
+    parent = bundle['parent_final']
+    need(bundle['state'] == 'local_final_review' and bool(short['source_spans']) and
+         portrait['media'] == manifest['artifacts']['media'] and
+         portrait['srt'] == manifest['artifacts']['captions'] and
+         portrait['report'] == manifest['source_review'] == manifest['artifacts']['qc'] and
+         intake['creative_approval']['media_sha256'] == portrait['media']['sha256'],
+         'Portrait release differs from its exact paired final review')
+    verified(root, parent['media'])
+    parent_review = load(verified(root, parent['report']))
+    shots = {shot['id']: shot for shot in parent_review['clock']['shots']}
+    need(parent_review['media'] == parent['media'] and
+         all(shots.get(span['id']) == span for span in short['source_spans']),
+         'Portrait source spans differ from the exact parent cut')
+    report = load(verified(root, portrait['report']))
+    preview = load(verified(root, short['portrait']['report']))
+    need(report['reviewed_preview'] == short['portrait']['report'] and
+         report['preview_base'] == preview['preview_base'] == short['candidate'] and
+         report['frames'] == preview['frames'] == short['candidate']['duration_frames'] and
+         report['mix'] == preview['mix'] and report['marks'] == preview['marks'],
+         'Portrait release has a different native clock or mix')
+    verified(root, short['candidate']['manifest'])
+    verified(root, report['mix'])
+
+
 def documentary_approval(root, path):
     receipt = load(path)
-    need(receipt['decision'] == 'eligible_for_separately_authorized_private_upload' and
+    need(receipt.get('decision') == 'eligible_for_separately_authorized_private_upload' and
          isinstance(receipt['approver'], str) and receipt['approver'].strip(),
          'Documentary requires an exact local owner approval')
     intake = load(verified(root, receipt['intake']))
@@ -28,6 +57,11 @@ def documentary_approval(root, path):
     manifest = load(verified(root, intake['manifest']))
     need(manifest['profile'] == 'final' and manifest['artifacts'] == intake['artifacts'],
          'Documentary final manifest differs from the reviewed media')
+    if 'format' in intake:
+        need(intake['format'] in ('documentary', 'portrait_short') and manifest.get('format') == intake['format'],
+             'Factual release format differs from the final manifest')
+        if intake['format'] == 'portrait_short':
+            verify_portrait_lineage(root, intake, manifest)
     for entry in manifest['artifacts'].values():
         verified(root, entry)
     for entry in (intake['thumbnail']['upload'], intake['rights'], intake['factual_brief']):
