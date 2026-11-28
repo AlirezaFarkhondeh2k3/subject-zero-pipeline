@@ -6,6 +6,11 @@ import {box, H, oval, paintSet, W} from './documentary_field_art.mjs';
 function boat(ctx, [x, y], progress) {
     const b = y + 5 * Math.sin(progress * 31);
     line(ctx, [[x - 291, b + 42], [x - 181, b + 25], [x - 95, b + 27]], '#b8c9bd80', 10);
+    for (let i = 0; i < 7; i++) {
+        const age = (i / 7 + progress * 1.3) % 1;
+        const tail = x - 110 - age * 184;
+        line(ctx, [[tail - 20, b + 30 + age * 25], [tail, b + 27 + age * 25]], '#c9dac486', 3);
+    }
     shape(ctx, [[x - 143, b], [x + 144, b], [x + 83, b + 46], [x - 87, b + 49]], '#262e34');
     line(ctx, [[x - 127, b + 13], [x + 104, b + 12]], '#9c6554', 6);
     box(ctx, '#c2b69b', x - 50, b - 49, 100, 48);
@@ -33,17 +38,28 @@ function lantern(ctx, [x, y], progress) {
     ctx.globalAlpha = 1;
 }
 
-function flow(ctx, [x], progress, {from, via = [], to}) {
+function flow(ctx, _point, progress, {from, via = [], to}) {
     if (!progress) return;
     // The route bends with the banks. Limit the revealed water to the moving front.
     const route = [from, ...via, to];
+    const advance = Math.min(1, progress / .72);
+    const x = from[0] + (to[0] - from[0]) * advance;
     ctx.save();
     ctx.beginPath();
-    ctx.rect(0, 0, progress === 1 ? W : x, H);
+    ctx.rect(0, 0, advance === 1 ? W : x, H);
     ctx.clip();
     line(ctx, route, '#81b5bc', 37);
     line(ctx, route, '#c0d5c8', 7);
     ctx.restore();
+    if (advance === 1) {
+        const spread = ease((progress - .72) / .28);
+        const [dx, dy] = to;
+        const edge = [[dx - 16 * spread, dy + 6], [dx + 141 * spread, dy + 56 * spread],
+            [dx + 389 * spread, dy + 58 * spread], [dx + 646 * spread, dy + 34 * spread],
+            [dx + 613 * spread, dy - 36 * spread], [dx + 302 * spread, dy - 37 * spread], [dx, dy - 6]];
+        shape(ctx, edge, '#6b99a3');
+        line(ctx, edge.slice(1, 6), '#b4ccc2', 5);
+    }
 }
 
 function dust(ctx, [x, y], progress) {
@@ -79,9 +95,12 @@ function west(ctx, clock, at) {
     }
     if (at >= clock.result) {
         const rise = ease(stepProgress(at, clock.result, clock.result + 32));
+        const crest = [427 + rise * 584, 817 - rise * 121];
         ctx.globalAlpha = .7;
-        shape(ctx, [[108, 1010], [325 + rise * 518, 927 - rise * 132], [427 + rise * 584, 817 - rise * 121],
+        shape(ctx, [[108, 1010], [325 + rise * 518, 927 - rise * 132], crest,
             [520 + rise * 524, 882 - rise * 139], [574 + rise * 433, 1002 - rise * 96], [449, H]], '#89bab7');
+        line(ctx, [[crest[0] - 126, crest[1] + 91], [crest[0] - 40, crest[1] + 12], crest,
+            [crest[0] + 62, crest[1] + 51]], '#d4e6d9', 9);
         ctx.globalAlpha = 1;
         label(ctx, 'Possible wave path', 121, 331, 53, '#d1e8d9');
         label(ctx, 'Exact fate unknown', 121, 400, 45);
@@ -90,11 +109,17 @@ function west(ctx, clock, at) {
 
 function shore(ctx, clock, at) {
     box(ctx, '#395265', 0, 0, W, H);
-    shape(ctx, [[0, 538], [444, 571], [838, 648], [1210, 731], [W, 758], [W, H], [0, H]], '#a68966');
+    const slope = x => 526 + .135 * x;
+    shape(ctx, [[0, slope(0)], [W, slope(W)], [W, H], [0, H]], '#a68966');
     const amount = ease(stepProgress(at, clock.action, clock.result));
-    const x = 300 + 945 * amount, y = 605 + 147 * amount;
-    shape(ctx, [[x, y], [W, y], [W, 759], [1425, 750], [1210, 731], [838, 648], [444, 571], [x, y]], '#78acb4');
+    const x = 300 + 945 * amount, y = slope(x);
+    shape(ctx, [[x, y], [W, y], [W, slope(W)]], '#78acb4');
     line(ctx, [[x, y], [W, y]], '#b8d3c9', 6);
+    if (amount > 0) {
+        const old = [300, slope(300)];
+        line(ctx, [old, [x, old[1]]], '#a6c3bb56', 5);
+        line(ctx, [[old[0], old[1] - 18], [old[0], old[1] + 22]], '#bdd2bf', 6);
+    }
     for (let i = 1; i <= 92; i++) {
         const px = i * 83 % W, py = 806 + i * 38 % 207;
         line(ctx, [[px, py], [px + 21, py - 2]], '#66584964', 4);

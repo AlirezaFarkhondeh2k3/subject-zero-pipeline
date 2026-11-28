@@ -1,6 +1,8 @@
 """Bind a local documentary preview, cue frames and a linked Short for review."""
 import argparse
+from io import BytesIO
 from pathlib import Path
+import subprocess
 import sys
 from tempfile import NamedTemporaryFile
 
@@ -57,6 +59,53 @@ def directed_positions(report, master_shots):
             samples = [max(start, first - 1), (first + last) // 2, last, end - 1]
         output.append(dict(row, sample_frames=samples))
     return output
+
+
+def direction_sheet(path, media, directions, explanations):
+    from PIL import Image, ImageDraw
+
+    phases = {row['shot']: row['master_frames'] for row in explanations}
+    rows = []
+    for row in directions:
+        frames = row['sample_frames']
+        if row['shot'] in phases:
+            cue = phases[row['shot']]
+            frames = [frames[0], cue['reveal'], cue['action'], cue['exit'] - 1]
+        rows.append((row['shot'], frames))
+    frames = sorted({frame for _, samples in rows for frame in samples})
+    width, height, stride = 320, 180, 202
+    expression = '+'.join(f'eq(n,{frame})' for frame in frames)
+    rgb = subprocess.check_output(['ffmpeg', '-v', 'error', '-threads', '1', '-filter_threads', '1',
+        '-i', str(media), '-vf', f"select='{expression}',scale={width}:{height}", '-an',
+        '-fps_mode', 'passthrough', '-c:v', 'rawvideo', '-threads', '1', '-pix_fmt', 'rgb24',
+        '-f', 'rawvideo', '-'])
+    size = width * height * 3
+    if len(rgb) != len(frames) * size:
+        raise ValueError('Could not decode all requested review frames')
+    offsets = {frame: index * size for index, frame in enumerate(frames)}
+    sheet = Image.new('RGB', (width * 4, stride * len(rows)), '#1c2023')
+    draw = ImageDraw.Draw(sheet)
+    for row, (shot, samples) in enumerate(rows):
+        for column, frame in enumerate(samples):
+            pos = offsets[frame]
+            image = Image.frombytes('RGB', (width, height), rgb[pos:pos + size])
+            x, y = column * width, row * stride
+            sheet.paste(image, (x, y))
+            draw.text((x + 7, y + height + 4), f'{shot}  {frame / FPS:.2f}s  frame {frame}', fill='white')
+    payload = BytesIO()
+    sheet.save(payload, 'PNG')
+    if path.exists():
+        if path.read_bytes() != payload.getvalue():
+            raise ValueError('The saved shot sheet differs from its exact inputs')
+    else:
+        with NamedTemporaryFile(dir=path.parent, delete=False) as file:
+            temporary = Path(file.name)
+            file.write(payload.getvalue())
+        try:
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+    return file_entry(path, ROOT)
 
 
 def final_record(path, preview_path, preview, binding):
@@ -150,10 +199,15 @@ def prepare(parent_review, short_brief, spans, cover_frame, short_review=None,
     if parent_final or short_final:
         record['state'] = 'local_final_review'
     identity = dict(record, cover_frame=cover_frame)
+    if 'direction' in record:
+        identity['shot_sheet_recipe'] = 1
     if cover_heading:
         identity['cover_heading'] = cover_heading
     folder = ROOT / 'output/documentary_review' / canonical(identity)
     folder.mkdir(parents=True, exist_ok=True)
+    if 'direction' in record:
+        record['shot_sheet'] = direction_sheet(folder / 'shot_sheet.png', paths['media'],
+                                              record['direction'], record['explanations'])
     if cover_frame is not None:
         if not 0 <= cover_frame < clock['duration_frames']:
             raise ValueError('Cover frame is outside the parent clock')
@@ -190,7 +244,7 @@ def main():
         with exclusive(ROOT / 'cache/v74'):
             prepare(args.parent_review, args.short_brief, args.span, args.cover_frame, args.short_review,
                     args.parent_final, args.short_final, args.cover_line)
-    except (OSError, ValueError, RuntimeError, KeyError, StopIteration) as exc:
+    except (OSError, ValueError, RuntimeError, KeyError, StopIteration, subprocess.SubprocessError) as exc:
         print(f'Preview review stopped: {exc}', file=sys.stderr)
         return 1
     return 0
