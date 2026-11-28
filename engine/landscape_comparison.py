@@ -53,9 +53,11 @@ def landscape_script(js, *, actor_layer=False):
     """Adapt the existing scene assembly without changing the Shorts recipe."""
     install = 'installTreatment(canvas,DATA);'
     if actor_layer:
-        install = """installTreatment(canvas,DATA,f=>{
+        install = """installTreatment(canvas,DATA,(f,drawShadow)=>{
           const s=SHOTS.find(v=>f>=v.start_frame&&f<v.end_frame);
           const p=RESOLVED.shots[s.index].frames[f-s.start_frame],c=p.camera;
+          if(drawShadow)for(const a of p.actors)drawShadow(canvas.width/2+(a.x-c.x)*c.z,
+              canvas.height/2+(a.y-c.y)*c.z,a.scale*c.z,a.look);
           frame(f/24,{amp:1.3});S.lwScale=1;
           push();translate(canvas.width/2,canvas.height/2);scale(c.z);translate(-c.x,-c.y);
           for(const actor of p.actors)zero74(actor,p.objects,f/24,s);

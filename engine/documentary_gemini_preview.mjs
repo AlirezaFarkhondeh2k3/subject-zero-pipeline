@@ -102,7 +102,7 @@ function cabin(ctx, canvas, stage, shot, frame, fps, draw) {
     }
 }
 
-export function installTreatment(canvas, data) {
+export function installTreatment(canvas, data, paintExplanation) {
     const ctx = canvas.getContext('2d');
     const draw = window.render;
     window.render = time => {
@@ -113,9 +113,11 @@ export function installTreatment(canvas, data) {
         ctx.save();
         ctx.fillStyle = '#0b1421';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
-        if (stage.kind === 'cabin') cabin(ctx, canvas, stage, shot, frame, data.fps, draw);
-        else if (stage.kind === 'exterior') exterior(ctx, stage.mode, p, data.craftLabels);
-        else evidence(ctx, stage.mode, p);
+        if (!paintExplanation?.(ctx, shot, frame)) {
+            if (stage.kind === 'cabin') cabin(ctx, canvas, stage, shot, frame, data.fps, draw);
+            else if (stage.kind === 'exterior') exterior(ctx, stage.mode, p, data.craftLabels);
+            else evidence(ctx, stage.mode, p);
+        }
         label(ctx, stage.kind === 'evidence' ? 'GEMINI VIII  /  ILLUSTRATION' : 'GEMINI VIII  /  STYLIZED REENACTMENT',
             104, 82, 26, '#f3e1b9');
         const cue = data.geminiCues.find(c => frame >= c.start_frame && frame < c.end_frame);

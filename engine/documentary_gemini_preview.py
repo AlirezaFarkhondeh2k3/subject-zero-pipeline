@@ -11,6 +11,7 @@ import sys
 import wave
 
 from documentary_caption_comparison import MEDIA_SHA, REPORT_SHA
+from documentary_explanation import explanation_clock, validate_explanation
 from documentary_gemini_tension import BRIEF as PROOF, SHOTS as PROOF_SHOTS, SUPPORT
 from documentary_prototype import (AUDIO_FILES, CLOCK_FILES, FPS, PREVIEW, ROOT, SR, chapter_clocks,
                                    chapter_story, chapter_text, master_clock, synthetic_clock, validate_mux)
@@ -32,6 +33,9 @@ from v76_production import captions_srt, verified
 PLAN = ROOT / 'stories/documentary/gemini8_preview_plan.json'
 DIRECTION = PLAN.with_name('gemini8_full_direction.json')
 TREATMENT = Path(__file__).with_suffix('.mjs')
+EXPLANATION = PLAN.with_name('gemini8_thrust_explanation.json')
+EXPLANATION_ART = TREATMENT.with_name('documentary_gemini_explanation.mjs')
+EXPLANATION_SUPPORT = [TREATMENT, TREATMENT.with_name('documentary_explanation.mjs')]
 SIZE = f'{PREVIEW[0]}x{PREVIEW[1]}'
 EXTERIOR = {'approach', 'coupled', 'separate', 'separate_labeled'}
 EVIDENCE = {'systems', 'reserve', 'recovery_map', 'water', 'radio_gap'}
@@ -125,6 +129,19 @@ def accepted_stage(journal, name):
     if status != 'ready' or entry['key'] != asset.folder.name:
         raise ValueError(f'Accepted proof stage did not verify: {name}')
     return directory
+
+
+def explanation_pilot(doc):
+    plan = read(EXPLANATION)
+    block = next(block for block in doc['chapters'] if block['id'] == 'recovery_b')
+    entry = next((entry for entry in block['scenes'] if entry['scene']['id'] == plan.get('shot')), None)
+    if entry is None or entry['visual'] not in EVIDENCE:
+        raise ValueError('Gemini explanation must use an evidence shot in the recovery block')
+    draft = read(ROOT / read(DIRECTION)['development_brief'])
+    recovery = next(chapter for chapter in draft['chapters'] if chapter['id'] == block['parent'])
+    validate_explanation(plan, entry['scene'],
+                         {cite.split()[0] for cite in recovery['evidence']} & draft['sources'].keys())
+    return dict(doc, chapters=[block]), plan
 
 
 def accepted_block():
@@ -225,19 +242,27 @@ def mix_chapters(clocks, run, source, model, code):
     return mixes
 
 
-def worker(prepare_only):
+def worker(prepare_only, pilot=False):
     require_owned_worker()
     doc, labels = load_plan()
-    accepted = accepted_block()
+    if pilot:
+        doc, plan = explanation_pilot(doc)
+    else:
+        plan = None
+    accepted = None if pilot else accepted_block()
     source, bench, node = preflight(ROOT, 'audio' if prepare_only else 'preview')
-    run = Run(ROOT, doc, 'gemini-full-preview')
+    run = Run(ROOT, doc, 'gemini-thrust-explanation' if pilot else 'gemini-full-preview')
     model = voice_identity({})
     clocks = production_clocks(doc, run, node, model, accepted)
     master, cues = whole_clock(clocks)
-    if not 7 * 60 * FPS <= master['duration_frames'] <= 12 * 60 * FPS:
-        raise ValueError(f"Actual narration duration {master['duration']:.2f}s is outside 7–12 minutes")
+    low, high = (20, 75) if pilot else (7 * 60, 12 * 60)
+    if not low * FPS <= master['duration_frames'] <= high * FPS:
+        raise ValueError(f"Actual narration duration {master['duration']:.2f}s is outside {low}–{high}s")
     authored = [None if block['reuse'] else picture_clock(block, data, words, trace, labels)
                 for block, _, _, data, words, trace in clocks]
+    marks = explanation_clock(plan, authored[0]) if plan else None
+    if marks:
+        print('EXPLANATION:', json.dumps(marks), flush=True)
     print(f"MEASURED: {master['duration']:.2f}s, {len(master['shots'])} shots, {len(cues)} caption phrases", flush=True)
     if prepare_only:
         return
@@ -256,16 +281,23 @@ def worker(prepare_only):
         identity = canonical(picture)
         for shot in data['shots']:
             start, end = shot['start_frame'], shot['end_frame']
+            shot_picture, treatment, support = picture, TREATMENT, SUPPORT
+            shot_inputs = dict(common, clock=identity, start=start, end=end)
+            if marks and shot['id'] == marks['shot']:
+                shot_picture = dict(picture, explanation=marks)
+                treatment, support = EXPLANATION_ART, [*SUPPORT, *EXPLANATION_SUPPORT]
+                shot_inputs.update(clock=canonical(shot_picture),
+                                   code={**code, **signatures((treatment.name, support[-1].name))})
 
             def build(path):
-                film = prepare_landscape_film(source, path / 'film', picture, story, treatments=TREATMENT)
-                for module in SUPPORT:
+                film = prepare_landscape_film(source, path / 'film', shot_picture, story, treatments=treatment)
+                for module in support:
                     shutil.copyfile(module, film / module.name)
                 wrap_chunk(film, start, end)
                 render_chunk_command([node, bench / 'core/render/video.mjs', film, '--size', SIZE, '--fps', str(FPS),
                                       '--workers', '1', '--out', path / 'picture.mp4'], bench, path / 'render.stderr.log')
 
-            folder = run.get('picture', 'shot:' + shot['id'], dict(**common, clock=identity, start=start, end=end),
+            folder = run.get('picture', 'shot:' + shot['id'], shot_inputs,
                              ('picture.mp4',), build, lambda p: verify_picture(p / 'picture.mp4', end - start, SIZE),
                              retry=safe_retry)
             parts.append(folder / 'picture.mp4')
@@ -283,9 +315,13 @@ def worker(prepare_only):
     srt = captions_srt(cues)
     inputs = dict(plan=file_entry(PLAN, ROOT), direction=file_entry(DIRECTION, ROOT),
                   development=file_entry(ROOT / read(DIRECTION)['development_brief'], ROOT))
+    media_name = 'gemini8_thrust_explanation.mp4' if pilot else 'gemini8_preview.mp4'
+    if pilot:
+        inputs['explanation'] = file_entry(EXPLANATION, ROOT)
+    review = dict(explanation_frames=marks) if pilot else dict(accepted_docking=accepted[5])
 
     def assemble(path):
-        media = path / 'gemini8_preview.mp4'
+        media = path / media_name
         encode_mux(path, media.name, merge / 'picture.mp4', merge / 'mix.wav', policy)
         findings = validate_mux(media, master, trace, PREVIEW, policy)
         subtitles = media.with_suffix('.srt')
@@ -294,28 +330,33 @@ def worker(prepare_only):
         chapters = path / 'chapters.txt'
         chapters.write_text(chapter_text(master), encoding='utf8')
         save(path / 'review.json', dict(media=file_entry(media, ROOT), srt=file_entry(subtitles, ROOT),
-             accepted_docking=accepted[5], inputs=inputs, clock=master,
+             **review, inputs=inputs, clock=master,
              chapters=file_entry(chapters, ROOT), frames=master['duration_frames'], duration=master['duration'],
              visual_captions='burned_in_selective', caption_phrases=total, findings=findings,
              loudness=file_entry(path / 'loudness.json', ROOT), playback='pending'))
 
     completed = run.get('mux', 'local-preview', dict(join=hashes(merge, ('picture.mp4', 'mix.wav')),
                         clock=master, srt=srt, policy=policy, runtime=runtime, inputs=inputs,
-                        source=accepted[5], code={**code, **signatures(('v75_mux.py', 'v75_qc.py',
+                        review=review, media_name=media_name, code={**code, **signatures(('v75_mux.py', 'v75_qc.py',
                                                      'run_lemo_reference_fixed.py'))}),
-                        ('gemini8_preview.mp4', 'gemini8_preview.srt', 'chapters.txt', 'review.json',
+                        (media_name, Path(media_name).with_suffix('.srt').name, 'chapters.txt', 'review.json',
                          'loudness.json', 'normalization.json'), assemble)
     report = completed / 'review.json'
     run.finish(report, report)
-    print('PREVIEW:', completed / 'gemini8_preview.mp4', flush=True)
+    print('PREVIEW:', completed / media_name, flush=True)
     print('REPORT:', report, flush=True)
 
 
-def check():
+def check(pilot=False):
     doc, labels = load_plan()
-    accepted = accepted_block()
+    if pilot:
+        doc, plan = explanation_pilot(doc)
+    else:
+        plan = None
+    accepted = None if pilot else accepted_block()
     node = node_path(ROOT)
     clocks = []
+    marks = None
     for block in doc['chapters']:
         story = chapter_story(doc, block)
         if block['reuse']:
@@ -323,15 +364,21 @@ def check():
         else:
             data, cues = synthetic_clock(story, node)
             picture = picture_clock(block, data, cues, compile_pose(data, node), labels)
+            if plan:
+                marks = explanation_clock(plan, picture)
+                picture = dict(picture, explanation=marks)
             subprocess.run([node, '--input-type=module', '--check'],
                            input=landscape_script(film_js(picture, [], story)), encoding='utf8', check=True)
         clocks.append((block, story, None, data, cues, None))
     subprocess.run([node, '--check', str(TREATMENT)], check=True)
+    if pilot:
+        for module in (EXPLANATION_ART, EXPLANATION_SUPPORT[-1]):
+            subprocess.run([node, '--check', str(module)], check=True)
     clock, cues = whole_clock(clocks)
-    print(json.dumps(dict(clock='synthetic_except_verified_docking', seconds=clock['duration'],
+    evidence = dict(explanation_frames=marks) if pilot else dict(reused_docking_frames=accepted[1]['duration_frames'])
+    print(json.dumps(dict(clock='synthetic' if pilot else 'synthetic_except_verified_docking', seconds=clock['duration'],
                           shots=len(clock['shots']), chapters=len(clock['chapters']),
-                          words=sum(len(cue['words']) for cue in cues),
-                          reused_docking_frames=accepted[1]['duration_frames']), indent=2))
+                          words=sum(len(cue['words']) for cue in cues), **evidence), indent=2))
 
 
 def main():
@@ -340,18 +387,22 @@ def main():
     for mode in ('check', 'prepare', 'render'):
         modes.add_argument('--' + mode, action='store_true')
     modes.add_argument('--_worker', choices=('prepare', 'render'), help=argparse.SUPPRESS)
+    parser.add_argument('--explanation-pilot', action='store_true', help='Use only the thrust explanation recovery slice')
     args = parser.parse_args()
     try:
         if args.check:
-            check()
+            check(args.explanation_pilot)
         elif args._worker:
-            worker(args._worker == 'prepare')
+            worker(args._worker == 'prepare', args.explanation_pilot)
         else:
             with exclusive(ROOT / 'cache/v74'):
                 check_media_host()
                 preflight(ROOT, 'audio' if args.prepare else 'preview')
-                return guarded_run([sys.executable, '-B', str(Path(__file__).resolve()), '--_worker',
-                                    'prepare' if args.prepare else 'render'], ROOT)
+                worker_args = [sys.executable, '-B', str(Path(__file__).resolve()), '--_worker',
+                               'prepare' if args.prepare else 'render']
+                if args.explanation_pilot:
+                    worker_args.append('--explanation-pilot')
+                return guarded_run(worker_args, ROOT)
     except (Deferred, OSError, RuntimeError, ValueError, SafetyStop, subprocess.SubprocessError) as exc:
         print(f'Gemini preview stopped: {exc}', file=sys.stderr)
         return 1
