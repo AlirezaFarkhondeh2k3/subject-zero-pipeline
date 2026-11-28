@@ -78,8 +78,8 @@ def direction_sheet(path, media, directions, explanations, *, portrait=False):
     stride = height + 22
     expression = '+'.join(f'eq(n,{frame})' for frame in frames)
     rgb = subprocess.check_output(['ffmpeg', '-v', 'error', '-threads', '1', '-filter_threads', '1',
-        '-i', str(media), '-vf', f"select='{expression}',scale={width}:{height}", '-an',
-        '-vsync', '0', '-c:v', 'rawvideo', '-threads', '1', '-pix_fmt', 'rgb24',
+        '-i', str(media), '-vf', f"select='{expression}',setpts=N/({FPS}*TB),scale={width}:{height}", '-an',
+        '-c:v', 'rawvideo', '-threads', '1', '-pix_fmt', 'rgb24',
         '-f', 'rawvideo', '-'])
     size = width * height * 3
     if len(rgb) != len(frames) * size:

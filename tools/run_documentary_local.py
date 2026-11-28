@@ -95,14 +95,14 @@ def render(path, *args):
                    cwd=ROOT, check=True)
 
 
-def production(paths, headings, preview_package=None):
+def production(paths, headings, preview_package=None, *, package_only=False):
     docs = batch(paths)
-    if not preview_package:
+    if not preview_package and not package_only:
         for path in paths:
             render(path, '--check')
         for path in paths:
             render(path, '--render')
-    else:
+    elif preview_package:
         package = read(preview_package)
         previews = [package['parent_review'], *(short['preview'] for short in package.get('toon_shorts', []))]
         if package['state'] != 'local_preview_review' or len(previews) != len(paths):
@@ -136,6 +136,7 @@ if __name__ == '__main__':
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument('--final-from', type=Path, help='Render reviewed local previews at delivery resolution')
     modes.add_argument('--status', action='store_true', help='Read recorded stage progress without dispatching media')
+    modes.add_argument('--package-only', action='store_true', help='Bind completed previews without dispatching media')
     args = parser.parse_args()
     try:
         if len(args.cover_line) > 2 or any(not line.strip() or '\n' in line for line in args.cover_line):
@@ -144,7 +145,7 @@ if __name__ == '__main__':
         if args.status:
             status(paths)
         else:
-            production(paths, args.cover_line, args.final_from)
+            production(paths, args.cover_line, args.final_from, package_only=args.package_only)
     except (KeyError, OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         print(f'Local production stopped: {error}', file=sys.stderr)
         sys.exit(1)
