@@ -18,7 +18,7 @@ from youtube_oauth import user_data_dir
 from youtube_release_analytics import RETENTION, published_releases
 from yt_skill_router import Checkout, SCORER_COMMIT
 
-REFERENCE_VERSION = 'v4'
+REFERENCE_VERSION = 'v5'
 GUIDES = ('yt-plan', 'yt-viral', 'yt-script', 'yt-retention', 'yt-package', 'yt-seo', 'yt-edit')
 DATABASE = ROOT / 'cache' / 'phase6' / 'releases.sqlite3'
 METRICS = {
