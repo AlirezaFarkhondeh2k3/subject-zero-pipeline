@@ -5,6 +5,10 @@ from pathlib import Path
 import subprocess
 import sys
 
+from PIL import Image
+
+from creative_pilot import ASSET_LIMIT, COVERS, payload, sha, validate_cover
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'engine'))
 from documentary_prototype import ROOT
 from documentary_toon import load_toon_brief
@@ -95,8 +99,23 @@ def render(path, *args):
                    cwd=ROOT, check=True)
 
 
-def production(paths, headings, preview_package=None, *, package_only=False):
+def cover_artifact(path):
+    name = 'cover' + path.suffix.lower()
+    if name not in COVERS:
+        raise ValueError('Codex cover must be a JPEG (.jpg) or PNG (.png)')
+    data = payload(path, ASSET_LIMIT)
+    validate_cover(name, data)
+    artifact = dict(path=path.resolve().relative_to(ROOT.resolve()).as_posix(),
+                    sha256=sha(data), size=len(data))
+    verified(ROOT, artifact)
+    return artifact
+
+
+def production(paths, headings, preview_package=None, *, package_only=False, cover_path=None):
     docs = batch(paths)
+    if cover_path and (headings or preview_package):
+        raise ValueError('Use either a Codex cover or render-derived cover lines. Final uses the reviewed Codex cover.')
+    cover = cover_artifact(cover_path) if cover_path else None
     if not preview_package and not package_only:
         for path in paths:
             render(path, '--check')
@@ -107,6 +126,12 @@ def production(paths, headings, preview_package=None, *, package_only=False):
         previews = [package['parent_review'], *(short['preview'] for short in package.get('toon_shorts', []))]
         if package['state'] != 'local_preview_review' or len(previews) != len(paths):
             raise ValueError('Supply the complete shared-style preview package before final rendering')
+        draft = package.get('cover_draft', {})
+        if draft.get('origin') == 'codex':
+            if headings:
+                raise ValueError('Final uses the reviewed Codex cover from the preview package')
+            cover = draft['artifact']
+            verified(ROOT, cover)
         for doc, path, preview in zip(docs, paths, previews, strict=True):
             exact = review_for(doc, path, 'toon-preview')
             if exact != verified(ROOT, preview):
@@ -120,12 +145,15 @@ def production(paths, headings, preview_package=None, *, package_only=False):
     if preview_package:
         parent_final, *shorts = [review_for(doc, path, 'toon-final')
                                 for doc, path in zip(docs, paths, strict=True)]
-    report = read(parent)
-    phases = explanation_positions(report, {shot['id']: shot for shot in report['clock']['shots']})
-    frames = phases[0]['master_frames']
-    frame = min(frames['exit'] - 1, frames['result'] + 20)
+    frame = None
+    if cover is None:
+        report = read(parent)
+        phases = explanation_positions(report, {shot['id']: shot for shot in report['clock']['shots']})
+        frames = phases[0]['master_frames']
+        frame = min(frames['exit'] - 1, frames['result'] + 20)
     with exclusive(ROOT / 'cache/v74'):
-        prepare(parent, None, (), frame, parent_final=parent_final, cover_heading=headings, toon_shorts=shorts)
+        prepare(parent, None, (), frame, parent_final=parent_final, cover_heading=headings,
+                toon_shorts=shorts, cover_artwork=cover)
 
 
 if __name__ == '__main__':
@@ -133,6 +161,7 @@ if __name__ == '__main__':
     parser.add_argument('documentary', type=Path)
     parser.add_argument('--short', action='append', type=Path, default=[])
     parser.add_argument('--cover-line', action='append', default=[])
+    parser.add_argument('--cover-artwork', type=Path, help='Bind a Codex-authored 16:9 JPG or PNG inside the repository')
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument('--final-from', type=Path, help='Render reviewed local previews at delivery resolution')
     modes.add_argument('--status', action='store_true', help='Read recorded stage progress without dispatching media')
@@ -145,7 +174,8 @@ if __name__ == '__main__':
         if args.status:
             status(paths)
         else:
-            production(paths, args.cover_line, args.final_from, package_only=args.package_only)
-    except (KeyError, OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            production(paths, args.cover_line, args.final_from, package_only=args.package_only,
+                       cover_path=args.cover_artwork)
+    except (KeyError, OSError, ValueError, RuntimeError, subprocess.SubprocessError, Image.DecompressionBombError) as error:
         print(f'Local production stopped: {error}', file=sys.stderr)
         sys.exit(1)

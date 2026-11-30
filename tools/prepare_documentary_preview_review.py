@@ -169,10 +169,15 @@ def draft_cover(source, path, heading):
         picture = frame.convert('RGB').crop((0, round(height * .11), width, round(height * .88)))
     cover = ImageOps.fit(picture, (1280, 720), method=Image.Resampling.LANCZOS)
     draw = ImageDraw.Draw(cover)
-    font = ImageFont.truetype('C:/Windows/Fonts/arialbd.ttf', 89)
     for i, line in enumerate(heading):
-        if draw.textlength(line, font=font) > 345:
-            raise ValueError('Keep each cover line under 345 pixels')
+        font_path = 'C:/Windows/Fonts/arialbd.ttf'
+        font = ImageFont.truetype(font_path, 89)
+        width = draw.textlength(line, font=font)
+        if width > 345:
+            size = int(89 * 345 / width)
+            if size < 58:
+                raise ValueError('Shorten the cover line so it remains legible')
+            font = ImageFont.truetype(font_path, size)
         draw.text((1224, 61 + 101 * i), line, font=font, fill='#ffe2ad', anchor='rt',
                   stroke_width=5, stroke_fill='#292523')
     with NamedTemporaryFile(dir=path.parent, suffix='.jpg', delete=False) as file:
@@ -189,7 +194,7 @@ def draft_cover(source, path, heading):
 
 
 def prepare(parent_review, short_brief, spans, cover_frame, short_review=None,
-            parent_final=None, short_final=None, cover_heading=(), toon_shorts=()):
+            parent_final=None, short_final=None, cover_heading=(), toon_shorts=(), *, cover_artwork=None):
     parent = read(parent_review)
     refs = {name: parent[name] for name in ('media', 'srt', 'chapters', 'brief', 'sources', 'loudness')}
     paths = {name: verified(ROOT, ref) for name, ref in refs.items()}
@@ -241,6 +246,9 @@ def prepare(parent_review, short_brief, spans, cover_frame, short_review=None,
         record['short'] = link
     if parent_final or short_final:
         record['state'] = 'local_final_review'
+    if cover_artwork is not None:
+        verified(ROOT, cover_artwork)
+        record['cover_draft'] = dict(origin='codex', artifact=cover_artwork)
     identity = dict(record, cover_frame=cover_frame)
     if 'direction' in record:
         identity['shot_sheet_recipe'] = 2 if parent.get('format') == 'short' else 1

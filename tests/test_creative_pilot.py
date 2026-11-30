@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 import creative_pilot as pilot
 import creative_pilot_reference as reference
+import run_documentary_local as documentary
 from creative_pilot_reference import make_analytics
 from phase6_schedule import CHANNEL_ID, ReleaseLedger
 from v74_media import canonical
@@ -68,6 +69,16 @@ class CreativePilotTest(unittest.TestCase):
             pilot.accept(self.revision, changed)
         self.assertEqual(approval.read_bytes(), old)
 
+    def test_provisional_archive_does_not_create_owner_approval(self):
+        digest = self.package()
+        result = pilot.accept(self.revision, digest, provisional=True)
+        receipt = self.archive / 'provisional' / self.revision / 'approval.json'
+        self.assertEqual(result['approval_scope'], 'provisional_local_production')
+        self.assertEqual(json.loads(receipt.read_text())['manifest_sha256'], digest)
+        self.assertFalse((self.archive / self.revision).exists())
+        self.assertEqual(pilot.accept(self.revision, digest, provisional=True)['state'], 'already_accepted')
+        self.assertEqual(pilot.accept(self.revision, digest)['state'], 'accepted')
+
     def test_partial_extra_or_changed_payload_is_rejected(self):
         self.package()
         (self.folder / 'READY.json').unlink()
@@ -115,6 +126,30 @@ class CreativePilotTest(unittest.TestCase):
         self.package(b'PNG filename alone')
         with self.assertRaises(OSError):
             pilot.inspect(self.folder, self.revision)
+
+    def test_documentary_final_inherits_reviewed_codex_cover_and_rejects_changed_bytes(self):
+        cover = self.root / 'thumb.png'
+        Image.new('RGB', (640, 360)).save(cover)
+        preview = self.root / 'preview.json'
+        save(preview, {'media': {'sha256': 'reviewed-media'}})
+        package = self.root / 'package.json'
+        with patch.multiple(documentary, ROOT=self.root), patch.object(documentary, 'batch', return_value=[{}]), \
+                patch.object(documentary, 'render') as render, patch.object(documentary, 'prepare') as prepare, \
+                patch.object(documentary, 'require_current_picture'), \
+                patch.object(documentary, 'review_for', side_effect=[preview] * 4):
+            documentary.production([preview], [], package_only=True, cover_path=cover)
+            artwork = prepare.call_args.kwargs['cover_artwork']
+            self.assertEqual(artwork['sha256'], pilot.sha(cover.read_bytes()))
+            save(package, {'state': 'local_preview_review', 'parent_review': documentary.file_entry(preview, self.root),
+                           'cover_draft': {'origin': 'codex', 'artifact': artwork}})
+            documentary.production([preview], [], preview_package=package)
+            self.assertEqual(prepare.call_args.kwargs['cover_artwork'], artwork)
+            render.assert_called_once_with(preview, '--final', 'reviewed-media')
+            render.reset_mock()
+            Image.new('RGB', (640, 360), 'red').save(cover)
+            with self.assertRaisesRegex(ValueError, 'Artifact missing or changed'):
+                documentary.production([preview], [], preview_package=package)
+            render.assert_not_called()
 
     def test_analytics_has_coverage_and_removes_old_data_after_consent_removed(self):
         location = self.root / 'analytics'
