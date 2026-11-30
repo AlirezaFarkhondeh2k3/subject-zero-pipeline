@@ -7,14 +7,20 @@ import subprocess
 from tempfile import NamedTemporaryFile
 
 from creative_pilot import ARCHIVE, ROOT, decode, incoming, inspect, payload, require
+from documentary_gemini_preview import accepted_stage
 from documentary_toon import load_toon_brief
 from phase6_private import verify_portrait_lineage
 from release_qc import check_captions, check_metadata
 from v4_cache import read
 from v74_contract import norm
 from v74_media import canonical, file_entry
+from v75_runner import voice_identity
 from v76_production import immutable, verified
 from yt_local_package import build_thumbnail
+
+
+CREDITS = ('Original Subject Zero illustrations. Drawing and procedural audio tools: '
+           'Lemo-Opuscar by Lemomo (LemoLab). Synthesized English narration: Kokoro-82M (am_michael).')
 
 
 def accepted(revision):
@@ -103,6 +109,37 @@ def timed_anchor(parent, short, source):
                 start_seconds=round(match[0][1], 6), end_seconds=round(match[-1][2], 6))
 
 
+def rights_evidence(docs, finals, lid, creative, cover):
+    from run_documentary_local import RIG, journal_path
+
+    lemo = ROOT / 'runtime/lemo_style_reference'
+    rig = {name: file_entry(RIG / name, ROOT) for name in ('toon.js', 'chars.js')}
+    rig_hashes = {name: entry['sha256'] for name, entry in rig.items()}
+    score = file_entry(RIG / 'music/score.py', ROOT)
+    effects = file_entry(lemo / 'core/audio/sfx.py', ROOT)
+    voice = voice_identity({})
+    for doc, final in zip(docs, finals, strict=True):
+        journal = read(journal_path(doc, 'toon-final'))
+        require(journal['state'] == 'complete' and journal['manifest'] == final['report'],
+                'Rights evidence must describe the exact completed worker')
+        checked = set()
+        for name, step in journal['stages'].items():
+            kind, inputs = step['stage'], step['inputs']
+            if kind == 'voice':
+                accepted_stage(journal, name)
+                require(inputs['voice'] == 'am_michael' and inputs['model'] == voice, 'Voice provenance differs')
+            elif kind == 'mix':
+                accepted_stage(journal, name)
+                require(inputs['recipe'] == [score['sha256'], effects['sha256']], 'Score or effects provenance differs')
+            elif kind == 'picture':
+                require(inputs['art'] == rig_hashes, 'Rig provenance differs')
+            checked.add(kind)
+        require({'voice', 'mix', 'picture'} <= checked, 'Incomplete production provenance')
+    return dict(state='owner_rights_review_pending', factual_sources=creative['sources'], lineage=lid,
+                imported_footage=False, cover=cover, license=file_entry(lemo / 'LICENSE', ROOT),
+                rig=rig, narrator=dict(name='am_michael', **voice), score=score, effects=effects)
+
+
 def prepare(revision, package_path, approved_sha, paths):
     creative, acceptance = accepted(revision)
     docs, links = bind_creative(creative, paths)
@@ -121,13 +158,10 @@ def prepare(revision, package_path, approved_sha, paths):
     require(cover_artifact(cover_path) == cover, 'Cover validation differs from the paired review')
     folder = ROOT / 'output/release_packages' / docs[0]['id'] / canonical(package)
     folder.mkdir(parents=True, exist_ok=True)
-    rights = folder / 'rights_review.json'
-    immutable(rights, dict(state='owner_review_pending', factual_sources=creative['sources'],
-                           visuals='Native Subject Zero rig and original illustrative Canvas staging',
-                           cover=cover, narration='Local Kokoro am_michael',
-                           score='Local project score and effects', delivery_platform='YouTube'))
-    editions = []
     finals = [package['parent_final'], *(s['final'] for s in shorts)]
+    rights = folder / 'rights_review.json'
+    immutable(rights, rights_evidence(docs, finals, lineage, creative, cover))
+    editions = []
     supplied = [creative['documentary'], *creative['shorts']]
     for doc, path, final, editorial in zip(docs, paths, finals, supplied, strict=True):
         ident = doc['id']
@@ -150,6 +184,7 @@ def prepare(revision, package_path, approved_sha, paths):
         metadata = dict(editorial['metadata'], category_id='1', language='en', made_for_kids=False)
         if not portrait:
             metadata['description'] += '\n\n' + artifacts_paths['chapters'].read_text(encoding='utf-8').strip()
+        metadata['description'] += '\n\n' + CREDITS
         check_metadata(metadata, 'factual')
         destination = folder / ident
         destination.mkdir(exist_ok=True)
