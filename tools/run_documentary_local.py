@@ -99,6 +99,20 @@ def render(path, *args):
                    cwd=ROOT, check=True)
 
 
+def completed(doc, path, profile, *, preview=None):
+    if not journal_path(doc, profile).is_file():
+        return False
+    try:
+        report = review_for(doc, path, profile)
+        require_current_picture(doc, profile)
+        if preview is not None and read(report).get('reviewed_preview') != preview:
+            return False
+    except (KeyError, ValueError, OSError):
+        return False
+    print(f'{doc["id"]}: reusing the verified {profile} cut', flush=True)
+    return True
+
+
 def cover_artifact(path):
     name = 'cover' + path.suffix.lower()
     if name not in COVERS:
@@ -117,9 +131,11 @@ def production(paths, headings, preview_package=None, *, package_only=False, cov
         raise ValueError('Use either a Codex cover or render-derived cover lines. Final uses the reviewed Codex cover.')
     cover = cover_artifact(cover_path) if cover_path else None
     if not preview_package and not package_only:
-        for path in paths:
+        pending = [path for doc, path in zip(docs, paths, strict=True)
+                   if not completed(doc, path, 'toon-preview')]
+        for path in pending:
             render(path, '--check')
-        for path in paths:
+        for path in pending:
             render(path, '--render')
     elif preview_package:
         package = read(preview_package)
@@ -137,7 +153,9 @@ def production(paths, headings, preview_package=None, *, package_only=False, cov
             if exact != verified(ROOT, preview):
                 raise ValueError(f"{doc['id']}: preview package differs from the current exact render")
             require_current_picture(doc)
-        for path, preview in zip(paths, previews, strict=True):
+        for doc, path, preview in zip(docs, paths, previews, strict=True):
+            if completed(doc, path, 'toon-final', preview=preview):
+                continue
             report = read(verified(ROOT, preview))
             render(path, '--final', report['media']['sha256'])
     parent, *shorts = [review_for(doc, path, 'toon-preview') for doc, path in zip(docs, paths, strict=True)]

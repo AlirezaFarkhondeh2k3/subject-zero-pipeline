@@ -133,7 +133,7 @@ class CreativePilotTest(unittest.TestCase):
         preview = self.root / 'preview.json'
         save(preview, {'media': {'sha256': 'reviewed-media'}})
         package = self.root / 'package.json'
-        with patch.multiple(documentary, ROOT=self.root), patch.object(documentary, 'batch', return_value=[{}]), \
+        with patch.multiple(documentary, ROOT=self.root), patch.object(documentary, 'batch', return_value=[{'id': 'test'}]), \
                 patch.object(documentary, 'render') as render, patch.object(documentary, 'prepare') as prepare, \
                 patch.object(documentary, 'require_current_picture'), \
                 patch.object(documentary, 'review_for', side_effect=[preview] * 4):
