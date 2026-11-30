@@ -2,6 +2,7 @@
 import argparse
 from itertools import groupby
 from pathlib import Path
+import re
 from shutil import copyfile
 import subprocess
 from tempfile import NamedTemporaryFile
@@ -66,7 +67,8 @@ def bind_creative(creative, paths):
                     and spoken(source['anchor']) in ' '.join(s['text'] for s in scenes[index:index + len(span)])
                     for index in range(len(scenes))), 'Short spans omit the exact accepted anchor')
         require(short['id'] not in links, 'Duplicate Short edition')
-        links[short['id']] = dict(parent_chapter=source['parent_chapter'], anchor=source['anchor'])
+        links[short['id']] = dict(documentary_id=parent['id'], parent_chapter=source['parent_chapter'],
+                                 anchor=source['anchor'])
     return docs, links
 
 
@@ -105,7 +107,8 @@ def timed_anchor(parent, short, source):
     require(len(ranges) == 1 and all(row[3] == 'kokoro' for row in ranges[0]),
             'The accepted anchor needs a unique sequence of verified native word onsets')
     match, = ranges
-    return dict(source, parent_shots=[span['id'] for span in spans],
+    return dict(source, parent_media_sha256=parent['media']['sha256'],
+                parent_shots=[span['id'] for span in spans],
                 start_seconds=round(match[0][1], 6), end_seconds=round(match[-1][2], 6))
 
 
@@ -179,6 +182,11 @@ def prepare(revision, package_path, approved_sha, paths):
         artifacts_paths = {key: verified(ROOT, ref) for key, ref in artifacts.items()}
         require(check_captions(artifacts_paths['captions'], frames) == report['caption_phrases'],
                 f'{ident}: caption count differs from final QC')
+        captions = artifacts_paths['captions'].read_text(encoding='utf-8-sig').strip()
+        cues = re.split(r'\n[ \t]*\n', captions)
+        displayed = [norm(word) for cue in cues for line in cue.splitlines()[2:] for word in line.split()]
+        narration = [norm(word) for chapter in doc['chapters'] for word in shot_text(chapter).split()]
+        require(displayed == narration, f'{ident}: captions differ from the accepted spoken words')
         warnings = [row for row in report['findings'] if row['status'] != 'pass']
         require(all(row['severity'] == 'warning' for row in warnings), f'{ident}: blocking QC')
         metadata = dict(editorial['metadata'], category_id='1', language='en', made_for_kids=False)
