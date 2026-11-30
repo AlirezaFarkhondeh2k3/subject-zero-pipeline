@@ -76,14 +76,19 @@ def direction_sheet(path, media, directions, explanations, *, portrait=False):
     frames = sorted({frame for _, samples in rows for frame in samples})
     width, height = (240, 426) if portrait else (320, 180)
     stride = height + 22
-    expression = '+'.join(f'eq(n,{frame})' for frame in frames)
-    rgb = subprocess.check_output(['ffmpeg', '-v', 'error', '-threads', '1', '-filter_threads', '1',
-        '-i', str(media), '-vf', f"select='{expression}',setpts=N/({FPS}*TB),scale={width}:{height}", '-an',
-        '-c:v', 'rawvideo', '-threads', '1', '-pix_fmt', 'rgb24',
-        '-f', 'rawvideo', '-'])
     size = width * height * 3
-    if len(rgb) != len(frames) * size:
-        raise ValueError('Could not decode all requested review frames')
+    rgb = bytearray()
+    # Bound the expression depth across installed FFmpeg builds.
+    for index in range(0, len(frames), 40):
+        batch = frames[index:index + 40]
+        expression = '+'.join(f'eq(n,{frame})' for frame in batch)
+        chunk = subprocess.check_output(['ffmpeg', '-v', 'error', '-threads', '1', '-filter_threads', '1',
+            '-i', str(media), '-vf', f"select='{expression}',setpts=N/({FPS}*TB),scale={width}:{height}",
+            '-an', '-frames:v', str(len(batch)), '-c:v', 'rawvideo', '-threads', '1', '-pix_fmt', 'rgb24',
+            '-f', 'rawvideo', '-'])
+        if len(chunk) != len(batch) * size:
+            raise ValueError('Could not decode all requested review frames')
+        rgb.extend(chunk)
     offsets = {frame: index * size for index, frame in enumerate(frames)}
     sheet = Image.new('RGB', (width * 4, stride * len(rows)), '#1c2023')
     draw = ImageDraw.Draw(sheet)
