@@ -225,6 +225,8 @@ def accept(revision, expected_sha, *, provisional=False):
     report, content = inspect(incoming(revision), revision)
     require(report['manifest_sha256'] == expected_sha,
             'Provisional manifest hash differs' if provisional else 'Owner-reviewed manifest hash differs')
+    require(not provisional or set(report['files']) == {'creative.json'},
+            'Provisional Work handoff must be text-only. Bind the Codex cover after intake.')
     archive = ARCHIVE / 'provisional' if provisional else ARCHIVE
     scope = {'approval_scope': 'provisional_local_production'} if provisional else {}
     with episode_lock(ARCHIVE):
