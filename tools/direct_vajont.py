@@ -1,11 +1,15 @@
 """Apply the Vajont pilot's shot direction to the exact accepted Work narration."""
+import argparse
 from collections import Counter
 import json
+from pathlib import Path
 import re
 
 from creative_pilot import ROOT
 from prepare_work_release import accepted, bind_creative, spoken
 from v74_contract import norm
+from v4_cache import read
+from yt_local_package import build_thumbnail
 
 
 # Each row sets the camera subject and the three native explanation cues, when used.
@@ -150,5 +154,48 @@ def main():
     bind_creative(creative, paths)
 
 
+def cover_from(preview):
+    from PIL import Image, ImageDraw, ImageFont
+    from run_documentary_local import cover_artifact
+
+    report = read(preview)
+    if report['format'] != 'documentary' or report['clock']['shots'][0]['id'] != 'water_at_the_crest_01':
+        raise ValueError('Use the completed Vajont documentary preview')
+    folder = ROOT / 'output/documentary/vajont'
+    folder.mkdir(parents=True, exist_ok=True)
+    source = folder / 'cover_frame.jpg'
+    build_thumbnail(ROOT, folder, source, report, 0, 24)
+    with Image.open(source) as frame:
+        art = frame.convert('RGB').resize((1280, 720), Image.Resampling.LANCZOS)
+    # Fade the type area into the actual frame while retaining the native stage and host.
+    shade = Image.new('RGBA', art.size)
+    draw = ImageDraw.Draw(shade)
+    for y in range(275):
+        draw.line((0, y, 1279, y), fill=(11, 20, 32, min(255, max(0, 390 - y * 390 // 275))))
+    art = Image.alpha_composite(art.convert('RGBA'), shade).convert('RGB')
+    draw = ImageDraw.Draw(art)
+    font = ImageFont.truetype('C:/Windows/Fonts/arialbd.ttf', 112)
+    draw.text((73, 49), 'OVER THE TOP', font=font, fill='#ffe1a0',
+              stroke_width=3, stroke_fill='#19202b')
+    thumbnail = folder / 'thumbnail.jpg'
+    from io import BytesIO
+    encoded = BytesIO()
+    art.save(encoded, 'JPEG', quality=94, optimize=True)
+    content = encoded.getvalue()
+    if thumbnail.exists():
+        if thumbnail.read_bytes() != content:
+            raise ValueError('The existing thumbnail differs from this exact preview')
+    else:
+        with thumbnail.open('xb') as stream:
+            stream.write(content)
+    print(cover_artifact(thumbnail))
+
+
 if __name__ == '__main__':
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--cover-from', type=Path)
+    args = parser.parse_args()
+    if args.cover_from:
+        cover_from(args.cover_from)
+    else:
+        main()

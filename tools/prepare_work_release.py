@@ -2,13 +2,16 @@
 import argparse
 from itertools import groupby
 from pathlib import Path
+from shutil import copyfile
 import subprocess
+from tempfile import NamedTemporaryFile
 
 from creative_pilot import ARCHIVE, ROOT, decode, incoming, inspect, payload, require
 from documentary_toon import load_toon_brief
 from phase6_private import verify_portrait_lineage
 from release_qc import check_captions, check_metadata
 from v4_cache import read
+from v74_contract import norm
 from v74_media import canonical, file_entry
 from v76_production import immutable, verified
 from yt_local_package import build_thumbnail
@@ -61,6 +64,45 @@ def bind_creative(creative, paths):
     return docs, links
 
 
+def delivery_copy(source, ref, target):
+    if not target.exists():
+        with NamedTemporaryFile(dir=target.parent, delete=False) as stream:
+            temporary = Path(stream.name)
+        try:
+            copyfile(source, temporary)
+            require(file_entry(temporary, ROOT)['sha256'] == ref['sha256'],
+                    f'Artifact changed while copying {target.name}')
+            temporary.replace(target)
+        finally:
+            temporary.unlink(missing_ok=True)
+    copied = file_entry(target, ROOT)
+    require(copied['sha256'] == ref['sha256'], f'Existing delivery copy differs: {target}')
+    return copied
+
+
+def timed_anchor(parent, short, source):
+    spans = short['source_spans']
+    master = {shot['id']: shot for shot in parent['clock']['shots']}
+    words = {}
+    for entry in parent['chapter_clocks']:
+        clock = read(verified(ROOT, entry['timeline']))
+        for shot in clock['shots']:
+            if shot['id'] in {span['id'] for span in spans}:
+                offset = master[shot['id']]['start'] - shot['start']
+                words[shot['id']] = [(norm(word), start + offset, end + offset, origin)
+                                     for word, start, end, origin in shot['word_rows'] if norm(word)]
+    rows = [row for span in spans for row in words[span['id']]]
+    target = [norm(word) for word in source['anchor'].split() if norm(word)]
+    tokens = [row[0] for row in rows]
+    ranges = [rows[index:index + len(target)] for index in range(len(rows) - len(target) + 1)
+              if tokens[index:index + len(target)] == target]
+    require(len(ranges) == 1 and all(row[3] == 'kokoro' for row in ranges[0]),
+            'The accepted anchor needs a unique sequence of verified native word onsets')
+    match, = ranges
+    return dict(source, parent_shots=[span['id'] for span in spans],
+                start_seconds=round(match[0][1], 6), end_seconds=round(match[-1][2], 6))
+
+
 def prepare(revision, package_path, approved_sha, paths):
     creative, acceptance = accepted(revision)
     docs, links = bind_creative(creative, paths)
@@ -70,6 +112,9 @@ def prepare(revision, package_path, approved_sha, paths):
     shorts = package.get('toon_shorts', [])
     require(package['state'] == 'local_final_review' and list(links) == [s['id'] for s in shorts],
             'Expected the documentary and all linked delivery-resolution Shorts')
+    parent_review = read(verified(ROOT, package['parent_final']['report']))
+    for short in shorts:
+        links[short['id']] = timed_anchor(parent_review, short, links[short['id']])
     cover = package['cover_draft']['artifact']
     cover_path = verified(ROOT, cover)
     from run_documentary_local import cover_artifact
@@ -128,8 +173,12 @@ def prepare(revision, package_path, approved_sha, paths):
             factual_brief=report['sources'], rights=file_entry(rights, ROOT), lineage=lineage,
             synthetic_disclosure=dict(decision='review_pending', reason=''),
             warnings=[dict(code=row['code'], decision='review_pending', reason='') for row in warnings]))
+        playback = delivery_copy(artifacts_paths['media'], final['media'], destination / (ident + '.mp4'))
+        captions = delivery_copy(artifacts_paths['captions'], final['srt'], destination / (ident + '.en.srt'))
+        if not portrait:
+            thumbnail = delivery_copy(cover_path, cover, destination / ('thumbnail' + cover_path.suffix.lower()))
         editions.append(dict(id=ident, format=kind, seconds=frames / 24,
-                             intake=file_entry(intake, ROOT), media=final['media'], captions=final['srt'],
+                             intake=file_entry(intake, ROOT), media=playback, captions=captions,
                              thumbnail=thumbnail, parent=links.get(ident)))
     path = folder / 'local_release.json'
     immutable(path, dict(schema=1, state='owner_release_review_pending', creative_revision=revision,
