@@ -18,7 +18,7 @@ from youtube_oauth import user_data_dir
 from youtube_release_analytics import RETENTION, published_releases
 from yt_skill_router import Checkout, SCORER_COMMIT
 
-REFERENCE_VERSION = 'v2'
+REFERENCE_VERSION = 'v3'
 GUIDES = ('yt-plan', 'yt-viral', 'yt-script', 'yt-retention', 'yt-package', 'yt-seo', 'yt-edit')
 DATABASE = ROOT / 'cache' / 'phase6' / 'releases.sqlite3'
 METRICS = {
@@ -60,6 +60,7 @@ def reference_files():
     })
     for guide in GUIDES:
         items[f'guides/{guide}.md'] = checkout.blob(f'{guide}/SKILL.md')
+    items['guides/hooks.json'] = checkout.blob('yt-script/hooks.json')
     index = dict(schema=1, version=REFERENCE_VERSION, youtube_skill_commit=SCORER_COMMIT,
                  files={name: sha(data) for name, data in sorted(items.items())})
     items['REFERENCE.json'] = (json.dumps(index, indent=2) + '\n').encode()
