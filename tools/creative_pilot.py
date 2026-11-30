@@ -220,12 +220,17 @@ def incoming(revision):
     return SHARED / 'incoming' / revision
 
 
-def accept(revision, expected_sha):
-    require(SHA.fullmatch(expected_sha), 'Supply the owner-reviewed manifest SHA-256')
+def accept(revision, expected_sha, *, provisional=False):
+    require(SHA.fullmatch(expected_sha), 'Supply the reviewed manifest SHA-256')
     report, content = inspect(incoming(revision), revision)
-    require(report['manifest_sha256'] == expected_sha, 'Owner-reviewed manifest hash differs')
+    require(report['manifest_sha256'] == expected_sha,
+            'Provisional manifest hash differs' if provisional else 'Owner-reviewed manifest hash differs')
+    archive = ARCHIVE / 'provisional' if provisional else ARCHIVE
+    scope = {'approval_scope': 'provisional_local_production'} if provisional else {}
     with episode_lock(ARCHIVE):
-        destination = ARCHIVE / revision
+        archive.mkdir(exist_ok=True)
+        regular(archive, directory=True)
+        destination = archive / revision
         if destination.exists():
             regular(destination, directory=True)
             prior, archived = inspect(destination / 'package', revision)
@@ -233,8 +238,10 @@ def accept(revision, expected_sha):
             approval = decode(payload(destination / 'approval.json', 4096))
             require(approval['manifest_sha256'] == expected_sha and approval['revision'] == revision,
                     'Accepted approval differs from the package')
-            return dict(state='already_accepted', **report, path=str(destination))
-        with TemporaryDirectory(prefix='.accept-', dir=ARCHIVE) as staging:
+            require(not provisional or approval.get('approval_scope') == scope['approval_scope'],
+                    'Provisional acceptance scope differs')
+            return dict(state='already_accepted', **report, **scope, path=str(destination))
+        with TemporaryDirectory(prefix='.accept-', dir=archive) as staging:
             staging = Path(staging)
             pending = staging / 'revision'
             package = pending / 'package'
@@ -243,9 +250,9 @@ def accept(revision, expected_sha):
                 (package / name).write_bytes(data)
             (pending / 'approval.json').write_text(json.dumps(dict(
                 schema=1, revision=revision, manifest_sha256=expected_sha,
-                accepted_at_utc=datetime.now(timezone.utc).isoformat()), indent=2), encoding='utf-8')
+                accepted_at_utc=datetime.now(timezone.utc).isoformat(), **scope), indent=2), encoding='utf-8')
             pending.rename(destination)
-        return dict(state='accepted', **report, path=str(destination))
+        return dict(state='accepted', **report, **scope, path=str(destination))
 
 
 def main():
@@ -257,6 +264,8 @@ def main():
     approval = actions.add_parser('accept')
     approval.add_argument('revision')
     approval.add_argument('--approved-manifest-sha256', required=True)
+    approval.add_argument('--provisional-local', action='store_true',
+                          help='Archive separately for authorized provisional local production')
     args = parser.parse_args()
     try:
         if args.action in ('init', 'export-analytics'):
@@ -266,7 +275,7 @@ def main():
             report, _ = inspect(incoming(args.revision), args.revision)
             outcome = dict(state='valid_for_review', **report)
         else:
-            outcome = accept(args.revision, args.approved_manifest_sha256)
+            outcome = accept(args.revision, args.approved_manifest_sha256, provisional=args.provisional_local)
         print(json.dumps(outcome, ensure_ascii=False, indent=2))
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, SyntaxError, RecursionError, sqlite3.Error,
             Image.DecompressionBombError) as error:

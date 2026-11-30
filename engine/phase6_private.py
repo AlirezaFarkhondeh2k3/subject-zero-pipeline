@@ -15,6 +15,33 @@ from youtube_private import Upload, release_identity
 def verify_portrait_lineage(root, intake, manifest):
     """Bind the custom picture treatment to its native clock and approved parent."""
     bundle = load(verified(root, intake['lineage']))
+    if 'toon_shorts' in bundle:
+        artifacts = manifest['artifacts']
+        candidates = [short for short in bundle['toon_shorts']
+                      if short.get('final', {}).get('media') == artifacts['media']]
+        need(bundle['state'] == 'local_final_review' and len(candidates) == 1,
+             'Expected one matching shared-style portrait final')
+        short = candidates[0]
+        portrait = short['final']
+        parent = bundle['parent_final']
+        final = load(verified(root, portrait['report']))
+        preview = load(verified(root, short['preview']))
+        parent_review = load(verified(root, parent['report']))
+        verified(root, parent['media'])
+        shots = {shot['id']: shot for shot in parent_review['clock']['shots']}
+        spans = short['source_spans']
+        need(bool(spans) and all(shots.get(span['id']) == span for span in spans)
+             and all(a['end_frame'] == b['start_frame'] for a, b in zip(spans, spans[1:]))
+             and parent_review['media'] == parent['media']
+             and portrait['srt'] == artifacts['captions'] == final['srt']
+             and portrait['media'] == final['media']
+             and portrait['report'] == manifest['source_review'] == artifacts['qc']
+             and final['reviewed_preview'] == short['preview']
+             and final['clock'] == preview['clock']
+             and final['format'] == preview['format'] == 'short'
+             and intake['creative_approval']['media_sha256'] == portrait['media']['sha256'],
+             'Shared-style portrait differs from its exact paired final review')
+        return
     short = bundle['short']
     portrait = short['portrait_final']
     parent = bundle['parent_final']

@@ -1,0 +1,156 @@
+"""Bind an accepted Work revision and exact shared-style finals for local review."""
+import argparse
+from itertools import groupby
+from pathlib import Path
+import subprocess
+
+from creative_pilot import ARCHIVE, ROOT, decode, incoming, inspect, payload, require
+from documentary_toon import load_toon_brief
+from phase6_private import verify_portrait_lineage
+from release_qc import check_captions, check_metadata
+from v4_cache import read
+from v74_media import canonical, file_entry
+from v76_production import immutable, verified
+from yt_local_package import build_thumbnail
+
+
+def accepted(revision):
+    incoming(revision)  # Validate the revision name before resolving archive paths.
+    for folder in (ARCHIVE / revision, ARCHIVE / 'provisional' / revision):
+        if folder.exists():
+            report, content = inspect(folder / 'package', revision)
+            approval = decode(payload(folder / 'approval.json', 4096))
+            require(approval['manifest_sha256'] == report['manifest_sha256']
+                    and approval['revision'] == revision, 'Intake receipt differs from accepted content')
+            return decode(content['creative.json']), file_entry(folder / 'approval.json', ROOT)
+    raise ValueError('Accept the exact creative revision first')
+
+
+def shot_text(chapter):
+    return ' '.join(beat['scene']['text'] for beat in chapter['scenes'])
+
+
+def spoken(text):
+    return ' '.join(text.split())
+
+
+def bind_creative(creative, paths):
+    docs = [load_toon_brief(path) for path in paths]
+    parent, *shorts = docs
+    editorial = creative['documentary']
+    chapters = {ident: list(blocks) for ident, blocks in groupby(parent['chapters'], key=lambda c: c['parent'])}
+    require(parent['format'] == 'documentary' and parent['title'] == editorial['metadata']['title']
+            and list(chapters) == [c['id'] for c in editorial['chapters']],
+            'Directed documentary differs from the accepted title or chapters')
+    for chapter in editorial['chapters']:
+        require(' '.join(map(shot_text, chapters[chapter['id']])) == spoken(chapter['narration']),
+                f"Directed narration differs in {chapter['id']}")
+    require(len(shorts) == len(creative['shorts']), 'Expected all accepted Short editions')
+    links = {}
+    for short, source in zip(shorts, creative['shorts'], strict=True):
+        require(short['format'] == 'short' and short['title'] == source['metadata']['title']
+                and shot_text(short['chapters'][0]) == spoken(source['narration'])
+                and short['parent']['id'] == parent['id'], 'Directed Short differs from accepted edition')
+        scenes = [beat['scene'] for block in chapters[source['parent_chapter']] for beat in block['scenes']]
+        span = short['parent']['shots']
+        require(any([s['id'] for s in scenes[index:index + len(span)]] == span
+                    and spoken(source['anchor']) in ' '.join(s['text'] for s in scenes[index:index + len(span)])
+                    for index in range(len(scenes))), 'Short spans omit the exact accepted anchor')
+        require(short['id'] not in links, 'Duplicate Short edition')
+        links[short['id']] = dict(parent_chapter=source['parent_chapter'], anchor=source['anchor'])
+    return docs, links
+
+
+def prepare(revision, package_path, approved_sha, paths):
+    creative, acceptance = accepted(revision)
+    docs, links = bind_creative(creative, paths)
+    lineage = file_entry(package_path, ROOT)
+    require(lineage['sha256'] == approved_sha, 'Review the exact paired package before local release preparation')
+    package = read(package_path)
+    shorts = package.get('toon_shorts', [])
+    require(package['state'] == 'local_final_review' and list(links) == [s['id'] for s in shorts],
+            'Expected the documentary and all linked delivery-resolution Shorts')
+    cover = package['cover_draft']['artifact']
+    cover_path = verified(ROOT, cover)
+    from run_documentary_local import cover_artifact
+    require(cover_artifact(cover_path) == cover, 'Cover validation differs from the paired review')
+    folder = ROOT / 'output/release_packages' / docs[0]['id'] / canonical(package)
+    folder.mkdir(parents=True, exist_ok=True)
+    rights = folder / 'rights_review.json'
+    immutable(rights, dict(state='owner_review_pending', factual_sources=creative['sources'],
+                           visuals='Native Subject Zero rig and original illustrative Canvas staging',
+                           cover=cover, narration='Local Kokoro am_michael',
+                           score='Local project score and effects', delivery_platform='YouTube'))
+    editions = []
+    finals = [package['parent_final'], *(s['final'] for s in shorts)]
+    supplied = [creative['documentary'], *creative['shorts']]
+    for doc, path, final, editorial in zip(docs, paths, finals, supplied, strict=True):
+        ident = doc['id']
+        portrait = doc['format'] == 'short'
+        kind = 'portrait_short' if portrait else 'documentary'
+        report = read(verified(ROOT, final['report']))
+        frames = report['clock']['duration_frames']
+        require(report['brief'] == file_entry(path, ROOT) and report['format'] == doc['format']
+                and all(report[key] == final[key] for key in ('media', 'srt', 'loudness')),
+                f'{ident}: final report differs from the directed brief or reviewed assets')
+        artifacts = dict(media=final['media'], captions=final['srt'], qc=final['report'],
+                         loudness=final['loudness'], brief=report['brief'])
+        if not portrait:
+            artifacts['chapters'] = report['chapters']
+        artifacts_paths = {key: verified(ROOT, ref) for key, ref in artifacts.items()}
+        require(check_captions(artifacts_paths['captions'], frames) == report['caption_phrases'],
+                f'{ident}: caption count differs from final QC')
+        warnings = [row for row in report['findings'] if row['status'] != 'pass']
+        require(all(row['severity'] == 'warning' for row in warnings), f'{ident}: blocking QC')
+        metadata = dict(editorial['metadata'], category_id='1', language='en', made_for_kids=False)
+        if not portrait:
+            metadata['description'] += '\n\n' + artifacts_paths['chapters'].read_text(encoding='utf-8').strip()
+        check_metadata(metadata, 'factual')
+        destination = folder / ident
+        destination.mkdir(exist_ok=True)
+        if portrait:
+            thumbnail = build_thumbnail(ROOT, destination, destination / 'cover_reference.jpg', final, 6, 24)
+        else:
+            thumbnail = cover
+        manifest = dict(schema=1, profile='final', format=kind, artifacts=artifacts,
+                        source_review=final['report'])
+        manifest_path = destination / 'final_manifest.json'
+        immutable(manifest_path, manifest)
+        # Exercise the same lineage check used by private delivery without granting owner approval.
+        if portrait:
+            verify_portrait_lineage(ROOT, dict(lineage=lineage, creative_approval={
+                'media_sha256': final['media']['sha256']}), manifest)
+        intake = destination / 'release_intake_draft.json'
+        immutable(intake, dict(schema=1, state='owner_release_review_pending', format=kind,
+            manifest=file_entry(manifest_path, ROOT), artifacts=artifacts, metadata=metadata,
+            settings=dict(initial_visibility='private', language='en', made_for_kids=False, age_restricted=False),
+            thumbnail=dict(candidate=thumbnail, decision='review_pending'),
+            factual_brief=report['sources'], rights=file_entry(rights, ROOT), lineage=lineage,
+            synthetic_disclosure=dict(decision='review_pending', reason=''),
+            warnings=[dict(code=row['code'], decision='review_pending', reason='') for row in warnings]))
+        editions.append(dict(id=ident, format=kind, seconds=frames / 24,
+                             intake=file_entry(intake, ROOT), media=final['media'], captions=final['srt'],
+                             thumbnail=thumbnail, parent=links.get(ident)))
+    path = folder / 'local_release.json'
+    immutable(path, dict(schema=1, state='owner_release_review_pending', creative_revision=revision,
+                         acceptance=acceptance, paired_review=lineage, editions=editions))
+    print(path)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('revision')
+    parser.add_argument('briefs', nargs='+', type=Path)
+    parser.add_argument('--final-review', type=Path)
+    parser.add_argument('--review-sha256')
+    args = parser.parse_args()
+    try:
+        if args.final_review:
+            prepare(args.revision, args.final_review.resolve(), args.review_sha256,
+                    [path.resolve() for path in args.briefs])
+        else:
+            creative, receipt = accepted(args.revision)
+            docs, links = bind_creative(creative, args.briefs)
+            print(f"Exact editorial binding: {len(docs)} editions, {len(links)} Short anchors, {receipt['sha256']}")
+    except (OSError, ValueError, RuntimeError, KeyError, subprocess.SubprocessError) as exc:
+        parser.exit(1, f'Local release preparation stopped: {exc}\n')

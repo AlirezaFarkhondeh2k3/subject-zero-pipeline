@@ -36,6 +36,7 @@ FIELD_TREATMENT = TREATMENT.with_name('documentary_field_pilots.mjs')
 FIELD_STORY = TREATMENT.with_name('documentary_field_story.mjs')
 FIELD_ART = TREATMENT.with_name('documentary_field_art.mjs')
 TOON_EVIDENCE = TREATMENT.with_name('documentary_toon_evidence.mjs')
+TOON_TERRAIN = TREATMENT.with_name('documentary_toon_terrain.mjs')
 RECORD_TREATMENT = TREATMENT.with_name('documentary_flannan_records.mjs')
 MODULES = (*SUPPORT, ART_SETS, ART_TREATMENT, TREATMENT.with_name('documentary_explanation.mjs'))
 DIAGRAMS = {'mine', 'pillar', 'trench', 'fill'}
@@ -280,6 +281,15 @@ def approved_preview(doc, brief, sha256):
     return reference
 
 
+def toon_treatment(picture):
+    art = picture['rebuild']
+    if art['layout'] == 'terrain':
+        return TOON_TERRAIN
+    if art['toon'].get('object') in ('camera', 'tickets', 'receipt'):
+        return TOON_EVIDENCE
+    return TOON
+
+
 def opening_jobs(opening, reference):
     _, story, _, data, cues, _ = opening[0]
     review = read(verified(ROOT, reference))
@@ -333,6 +343,8 @@ def render(doc, chapter, prepare_only, brief=BRIEF, final_sha=None, field=False)
             raise ValueError(f'Field documentary clock must be between {low} and {high} seconds')
     if toon:
         low, high = (20, 120) if chapter else TOON_WINDOWS[doc['format']]
+        if not chapter and doc.get('edition') == 'pilot':
+            low = 180
         if not low * FPS <= master['duration_frames'] <= high * FPS:
             raise ValueError(f'Sci-Fi Toon {doc["format"]} clock must be between {low} and {high} seconds')
     evidence = dict(brief=file_entry(brief, ROOT), sources=file_entry(brief if field or toon else SOURCE_LEDGER, ROOT),
@@ -377,8 +389,7 @@ def render(doc, chapter, prepare_only, brief=BRIEF, final_sha=None, field=False)
              RECORD_TREATMENT if field and picture['rebuild']['layout'] in RECORD_SETS else treatment, modules)
             for picture in pictures]
     if toon:
-        jobs = [(picture, shot, story, TOON_EVIDENCE if picture['rebuild']['toon'].get('object') in
-                 ('camera', 'tickets', 'receipt') else treatment, modules)
+        jobs = [(picture, shot, story, toon_treatment(picture), modules)
                 for picture, shot, story, treatment, modules in jobs]
     if final_sha and not toon:
         jobs = [*opening_jobs(opening, opening_manifest), *jobs]
@@ -491,7 +502,7 @@ def main():
                 checked_pictures([(block, story, None, data, cues, None)])
                 clocks.append((block, story, None, data, cues, None))
             master, _ = whole_clock(clocks)
-            treatments = ((TOON, TOON_EVIDENCE) if args.toon else (FIELD_STORY, FIELD_ART) if doc.get('profile') == FIELD_STORY_PROFILE else
+            treatments = ((TOON, TOON_EVIDENCE, TOON_TERRAIN) if args.toon else (FIELD_STORY, FIELD_ART) if doc.get('profile') == FIELD_STORY_PROFILE else
                           (FIELD_TREATMENT, RECORD_TREATMENT) if args.field_pilot else (TREATMENT,))
             for treatment in treatments:
                 subprocess.run([node, '--check', treatment], check=True)
