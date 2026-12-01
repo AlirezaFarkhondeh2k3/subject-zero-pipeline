@@ -1,0 +1,145 @@
+{
+  "id": "inventory_short_demo",
+  "title": "Two Records Disagree",
+  "format": "short",
+  "profile": "scifi-toon-v1",
+  "selected_hook": "Two records disagree.",
+  "hooks": [
+    "Two records disagree.",
+    "The second count is lower.",
+    "A lamp is suddenly missing.",
+    "The clerk made one change.",
+    "The stock card has a clue."
+  ],
+  "sources": {
+    "fixture": {
+      "url": "https://example.invalid/inventory",
+      "section": "Synthetic example record"
+    }
+  },
+  "chapters": [
+    {
+      "id": "inventory",
+      "title": "The second ledger",
+      "parent": "inventory",
+      "question": "Why do the cards disagree?",
+      "answer": "One lamp was borrowed.",
+      "scenes": [
+        {
+          "layout": "archive",
+          "sources": [
+            "fixture"
+          ],
+          "picture": "The host walks to inspect the records.",
+          "toon": {
+            "era": "modern",
+            "subject": "Inventory",
+            "detail": "Two records"
+          },
+          "scene": {
+            "id": "inspect_card",
+            "text": "Two records disagree. We step toward the desk to check who borrowed a lamp from this room that morning.",
+            "environment": "bunker",
+            "action_word": "step",
+            "hit_word": "borrowed",
+            "camera": {
+              "mode": "static",
+              "from": [
+                500,
+                900,
+                1.05
+              ]
+            },
+            "actors": [
+              {
+                "id": "zero",
+                "x": 280,
+                "y": 1200
+              }
+            ],
+            "objects": [],
+            "events": [
+              {
+                "id": "approach",
+                "kind": "walk",
+                "at": {
+                  "word_index": 4
+                },
+                "actor": "zero",
+                "to": [
+                  430,
+                  1200
+                ],
+                "until": {
+                  "word_index": 8
+                }
+              }
+            ],
+            "sound": "none"
+          }
+        },
+        {
+          "layout": "desk",
+          "sources": [
+            "fixture"
+          ],
+          "picture": "Show both records and isolate the amended entry.",
+          "toon": {
+            "era": "modern",
+            "subject": "Stock card",
+            "detail": "One lamp borrowed",
+            "object": "file"
+          },
+          "scene": {
+            "id": "compare_records",
+            "text": "Here is the first card showing two lamps. The clerk crossed out one entry, marking it borrowed for the evening shift.",
+            "environment": "bunker",
+            "action_word": "crossed",
+            "hit_word": "borrowed",
+            "camera": {
+              "mode": "static",
+              "from": [
+                500,
+                900,
+                1.05
+              ]
+            },
+            "actors": [],
+            "objects": [],
+            "events": [],
+            "sound": "none"
+          },
+          "explanation": {
+            "shot": "compare_records",
+            "source": "fixture",
+            "question": "What changed?",
+            "claim": "An entry was marked as borrowed.",
+            "baseline": "The original card lists two lamps.",
+            "answer": "One lamp was borrowed for a shift.",
+            "steps": {
+              "reveal": {
+                "cue": "card",
+                "picture": "Show the original card"
+              },
+              "action": {
+                "cue": "crossed",
+                "picture": "Underline the amended entry"
+              },
+              "result": {
+                "cue": "borrowed",
+                "picture": "Show the reason for the discrepancy"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "parent": {
+    "id": "inventory_demo",
+    "shots": [
+      "inspect_card",
+      "compare_records"
+    ]
+  }
+}

@@ -11,6 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'engine'))
 import documentary_centralia_host as host
 
 
+@unittest.skipUnless((Path(__file__).resolve().parents[1] / 'stories' / 'documentary').is_dir(),
+                     'Historical documentary fixtures are external')
 class CentraliaHostArtTests(unittest.TestCase):
     def test_plates_are_reused_and_switch_on_the_existing_clock(self):
         self.check_frames(host.BRIEF)

@@ -14,7 +14,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import urlopen
 
-import youtube_trial as cli
+from phase6_schedule import CHANNEL_ID
 from youtube_api import APIError, Response, UPLOAD_API, YouTube, retry_seconds, session_url
 from youtube_oauth import SCOPES, authorize, dpapi, refresh
 from youtube_private import Upload
@@ -34,7 +34,7 @@ class Server:
         self.offset = 0
         self.metadata = None
         self.calls = []
-        self.channel = cli.CHANNEL_ID
+        self.channel = CHANNEL_ID
         self.lost_at = None
         self.expired = False
         self.match = True
@@ -124,18 +124,18 @@ class PrivateTrial(unittest.TestCase):
     def advance(self, approval=None, **kwargs):
         with closing(sqlite3.connect(self.root/'trial.sqlite3', isolation_level=None)) as db:
             upload = Upload(db, lambda data: data[::-1], lambda data: data[::-1])
-            return upload.advance(approval or self.approval, self.media, cli.CHANNEL_ID, self.api, clock=lambda:self.now, **kwargs)
+            return upload.advance(approval or self.approval, self.media, CHANNEL_ID, self.api, clock=lambda:self.now, **kwargs)
 
     def starts(self):
         return sum(method == 'POST' for method, _, _ in self.server.calls)
 
     def reverify(self, *, video_id=VIDEO, evidence=None):
         with closing(sqlite3.connect(self.root/'trial.sqlite3', isolation_level=None)) as db:
-            return Upload(db, bytes, bytes).reverify(self.approval, cli.CHANNEL_ID, video_id, self.api,
+            return Upload(db, bytes, bytes).reverify(self.approval, CHANNEL_ID, video_id, self.api,
                                                     evidence=evidence, clock=lambda:self.now)
 
     def studio_evidence(self):
-        return dict(schema=1, source='youtube_studio', channel_id=cli.CHANNEL_ID, video_id=VIDEO,
+        return dict(schema=1, source='youtube_studio', channel_id=CHANNEL_ID, video_id=VIDEO,
                     report_sha256=self.approval['report_sha256'], media_sha256=self.approval['report']['final_media_sha256'],
                     url=f'https://studio.youtube.com/video/{VIDEO}/edit', observer='fixture operator',
                     containsSyntheticMedia=True, observed_at_utc=datetime.fromtimestamp(self.now, timezone.utc).isoformat())
@@ -171,7 +171,7 @@ class PrivateTrial(unittest.TestCase):
     def test_fresh_ledger_checks_existing_release_marker_before_insert(self):
         self.assertEqual(self.advance()['video_id'], VIDEO)
         with closing(sqlite3.connect(self.root/'restored.sqlite3', isolation_level=None)) as db:
-            result = Upload(db, bytes, bytes).advance(self.approval, self.media, cli.CHANNEL_ID, self.api)
+            result = Upload(db, bytes, bytes).advance(self.approval, self.media, CHANNEL_ID, self.api)
         self.assertEqual((result['state'], result['video_id']), ('verified', VIDEO))
         self.assertEqual(self.starts(), 1)
 
@@ -196,10 +196,10 @@ class PrivateTrial(unittest.TestCase):
         self.assertEqual(self.starts(), 1)
 
     def test_wrong_channel_auth_required_before_insert(self):
-        self.server.channel = 'UC' + 'x'*22
+        self.server.channel = 'UC' + 'y'*22
         self.assertEqual(self.advance()['state'], 'auth_required')
         self.assertEqual(self.starts(), 0)
-        self.server.channel = cli.CHANNEL_ID
+        self.server.channel = CHANNEL_ID
         self.assertEqual(self.advance()['state'], 'verified')
 
     def test_quota_and_rate_limit_wait_then_hold(self):

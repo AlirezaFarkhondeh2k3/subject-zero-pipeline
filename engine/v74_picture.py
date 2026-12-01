@@ -19,8 +19,9 @@ def source_file(name):
 def node_path(root):
     p=Path(root)/'runtime/lemo_full_pilot/node_modules/node-win-x64/bin/node.exe'
     if p.is_file():return str(p)
-    import os
-    if os.name!='nt' and shutil.which('node'):return shutil.which('node')
+    node = shutil.which('node')
+    if node:
+        return node
     raise FileNotFoundError(p)
 
 

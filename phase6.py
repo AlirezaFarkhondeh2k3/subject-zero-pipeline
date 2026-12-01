@@ -13,15 +13,14 @@ sys.path.insert(0,str(ROOT/'engine'))
 from phase6_capacity import evaluate, history
 from phase6_delivery import plan, verified_package
 from phase6_private import advance_private, approved_media, attach_private, saved_private
-from phase6_schedule import CHANNEL_ID, ReleaseLedger, need
-from apollo12_delivery import RECEIPT_SHA, observe_private, studio_bindings
+from phase6_schedule import CHANNEL_ID, ReleaseLedger, need, require_channel
 from v4_cache import digest
 from v74_contract import load
 from v74_media import canonical
 from v75_qc import safe_path
 from v76_production import verified
 from youtube_api import APIError, YouTube
-from youtube_oauth import Vault, refresh, user_data_dir
+from youtube_oauth import Vault, authorize, desktop_client, user_data_dir
 from youtube_skills import context
 from yt_local_package import package
 from yt_skill_router import Checkout, route
@@ -49,16 +48,6 @@ def prepare(ledger, brief, manifest, with_thumbnail, timestamp=None):
                   routes=[dict(path=Path(run['path']).relative_to(ROOT).as_posix(),sha256=digest(Path(run['path']))) for run in runs])
     ledger.register(record)
     return dict(inventory=record,delivery=plan(load(draft),report['release_sha256'],disclosure))
-
-
-def private_trial_state():
-    path = user_data_dir().resolve()/'phase5.sqlite3'
-    need(path.is_file(),'The private trial database is not available under this Windows account')
-    with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as db:
-        db.row_factory=sqlite3.Row
-        row = db.execute('SELECT channel_id,video_id,state,offset,size,report_sha256,media_sha256,reconcile FROM trial WHERE slot=1').fetchone()
-        need(row is not None,'No verified private trial exists')
-        return dict(row)
 
 
 def verify_release(ledger, brief, manifest):
@@ -98,11 +87,10 @@ def main(argv=None):
     cmds = parser.add_subparsers(dest='action',required=True)
     cmds.add_parser('status')
     cmds.add_parser('pause')
-    cmds.add_parser('link-private-trial')
     link = cmds.add_parser('link-private-upload', help='Link a verified upload journal after package preparation')
     link.add_argument('--media-sha256', required=True)
-    reconcile = cmds.add_parser('reconcile-apollo12', help='Bind the exact Studio deliveries and optionally read them via API')
-    reconcile.add_argument('--read-api', action='store_true', help='Refresh the existing credential and read both videos')
+    auth = cmds.add_parser('authorize-upload', help='Authorize private delivery for the configured YouTube channel')
+    auth.add_argument('--client', type=Path, required=True)
     private = cmds.add_parser('private-upload', help='Advance one separately authorized private upload')
     private.add_argument('--approval', type=Path, required=True)
     private.add_argument('--short-brief', type=Path, help='Required for a Short approval')
@@ -127,6 +115,18 @@ def main(argv=None):
         if args.action=='capacity' and not args.measurements:
             print(json.dumps(history(ROOT),ensure_ascii=False,indent=2))
             return 0
+        if args.action in ('authorize-upload', 'private-upload', 'link-private-upload'):
+            require_channel()
+            location = user_data_dir().resolve()
+            need(not location.is_relative_to(ROOT), 'Keep YouTube credentials and journals outside the repository')
+        if args.action == 'authorize-upload':
+            client = args.client.resolve()
+            need(not client.is_relative_to(ROOT), 'Keep the OAuth client file outside the repository')
+            credentials, access = authorize(desktop_client(client))
+            YouTube(access).channel(CHANNEL_ID)
+            Vault(location / 'oauth.dpapi').save(credentials)
+            print(json.dumps(dict(state='private_delivery_authorized', channel_id=CHANNEL_ID)))
+            return 0
         directory = ROOT/'cache/phase6'
         directory.mkdir(parents=True,exist_ok=True)
         with closing(sqlite3.connect(directory/'releases.sqlite3',isolation_level=None)) as db:
@@ -135,26 +135,11 @@ def main(argv=None):
                 result = prepare(ledger,args.brief,args.manifest,args.thumbnail,args.thumbnail_at)
             elif args.action=='verify-package':
                 result = verify_release(ledger,args.brief,args.manifest)
-            elif args.action=='reconcile-apollo12':
-                bindings = studio_bindings(ROOT)
-                ledger.bind_private_receipt(bindings, RECEIPT_SHA)
-                if args.read_api:
-                    location = user_data_dir().resolve()
-                    need(not location.is_relative_to(ROOT), 'Keep OAuth storage outside the repository')
-                    api = YouTube(refresh(Vault(location/'oauth.dpapi').load()))
-                    observations = observe_private(api, bindings, datetime.now(timezone.utc))
-                    ledger.bind_private_receipt(bindings, RECEIPT_SHA, observations)
-                    result = dict(state='private_api_verified', observations=observations)
-                else:
-                    result = dict(state='studio_receipt_bound', video_ids=[row['video_id'] for row in bindings])
             elif args.action=='private-upload':
                 need(not args.studio_evidence or args.reverify_video_id, 'Studio evidence is only used for readback')
-                if ledger.db.execute('SELECT count(*) FROM private_bindings WHERE receipt_sha256=?',
-                                     (RECEIPT_SHA,)).fetchone()[0] != 2:
-                    ledger.bind_private_receipt(studio_bindings(ROOT), RECEIPT_SHA)
                 approval = approved_media(ROOT, args.approval, args.authorize_approval_sha256, args.short_brief)
                 evidence = load(args.studio_evidence) if args.studio_evidence else None
-                result = advance_private(ROOT, ledger, user_data_dir().resolve(), approval,
+                result = advance_private(ROOT, ledger, location, approval,
                                          retry_held=args.retry_held, reverify=args.reverify_video_id,
                                          studio_evidence=evidence)
             elif args.action=='draft-batch':
@@ -178,11 +163,7 @@ def main(argv=None):
                     ledger.review(args.date,args.batch_sha256,args.reviewer,now)
                 if args.action=='cancel-slot':
                     ledger.cancel(args.id)
-                if args.action=='link-private-trial':
-                    ledger.link_private(private_trial_state())
                 if args.action=='link-private-upload':
-                    location = user_data_dir().resolve()
-                    need(not location.is_relative_to(ROOT), 'Keep upload journals outside the repository')
                     journal = saved_private(location, args.media_sha256)
                     need(journal is not None and journal['media_sha256'] == args.media_sha256,
                          'The exact private upload journal is unavailable')

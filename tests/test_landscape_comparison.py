@@ -19,6 +19,8 @@ class LandscapeComparisonTests(unittest.TestCase):
     def setUpClass(cls):
         cls.story, cls.data, cls.cues, cls.trace, cls.node = comparison_timeline()
 
+    @unittest.skipUnless((ROOT / 'runtime/lemo_style_reference/styles/scifi-toon/demo/toon.js').is_file(),
+                         'External Lemo runtime required')
     def test_native_landscape_package(self):
         source = ROOT / 'runtime/lemo_style_reference/styles/scifi-toon/demo'
         with tempfile.TemporaryDirectory() as directory:

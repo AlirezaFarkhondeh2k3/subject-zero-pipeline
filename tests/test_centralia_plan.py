@@ -7,6 +7,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'engine'))
 import documentary_centralia_plan as centralia
 
 
+@unittest.skipUnless((Path(__file__).resolve().parents[1] / 'stories' / 'documentary').is_dir(),
+                     'Historical documentary fixtures are external')
 class CentraliaPlanTests(unittest.TestCase):
     def test_script_binds_the_opening_and_ordered_chapters(self):
         plan, doc = centralia.load_story()

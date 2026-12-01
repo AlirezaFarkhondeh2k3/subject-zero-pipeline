@@ -48,10 +48,12 @@ def dpapi(data, decrypt=False):
 
 
 def user_data_dir():
-    base = os.environ.get('LOCALAPPDATA')
-    if os.name != 'nt' or not base or not Path(base).is_absolute():
+    base = os.environ.get('VIDEO_PIPELINE_YOUTUBE_DATA')
+    if os.name != 'nt':
         raise APIError('windows_current_user_storage_required')
-    return Path(base) / 'SubjectZero' / 'YouTube'
+    if not base or not Path(base).is_absolute():
+        raise APIError('set_VIDEO_PIPELINE_YOUTUBE_DATA_to_an_absolute_path')
+    return Path(base)
 
 
 class Vault:

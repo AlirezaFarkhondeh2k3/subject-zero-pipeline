@@ -14,6 +14,8 @@ import documentary_gemini_preview as gemini
 from documentary_explanation import explanation_clock, validate_explanation
 
 
+@unittest.skipUnless((Path(__file__).resolve().parents[1] / 'stories' / 'documentary').is_dir(),
+                     'Historical documentary fixtures are external')
 class DocumentaryExplanationTests(unittest.TestCase):
     def test_rejects_unsourced_repeated_and_misordered_cues(self):
         doc, _ = centralia.inputs(centralia.OPENING_SLICE)

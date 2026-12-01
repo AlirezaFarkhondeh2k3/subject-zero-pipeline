@@ -11,6 +11,7 @@ from yt_local_package import caption_at, metadata_draft, thumbnail_frame, title_
 from yt_skill_router import Checkout, ROUTES, record_contribution, record_creative, route
 
 
+@unittest.skipUnless((Path(__file__).resolve().parents[1] / 'tools/youtube-agent-skill/.git').exists(), 'External reviewed skill checkout required')
 class Routes(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

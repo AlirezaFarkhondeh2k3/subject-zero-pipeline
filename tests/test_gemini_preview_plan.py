@@ -8,6 +8,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'engine'))
 import documentary_gemini_preview as preview
 
 
+@unittest.skipUnless((Path(__file__).resolve().parents[1] / 'stories' / 'documentary').is_dir(),
+                     'Historical documentary fixtures are external')
 class GeminiPreviewPlanTests(unittest.TestCase):
     def test_plan_contains_single_labeled_separation_and_exact_docking_script(self):
         doc, labels = preview.load_plan()

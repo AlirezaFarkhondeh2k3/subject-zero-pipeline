@@ -95,6 +95,7 @@ class Chunks(unittest.TestCase):
             p=Path(t)/'bad.mp4';subprocess.run(['ffmpeg','-y','-v','error','-f','lavfi','-i','testsrc2=size=96x170:rate=30','-frames:v','12','-c:v','libx264','-threads','1',str(p)],check=True)
             with self.assertRaises(ValueError):verify_picture(p,12,'96x170')
 @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'),'FFmpeg required')
+@unittest.skipUnless((ROOT / 'runtime/lemo_style_reference/core/audio/sfx.py').is_file(), 'External Lemo runtime required')
 class WorkerIntegration(unittest.TestCase):
     def test_end_to_end_resume_qc_and_release(self):
         from unittest.mock import patch

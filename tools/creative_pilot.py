@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / 'engine'))
 from v74_contract import ident
 from v76_production import episode_lock
 
-SHARED = ROOT.parent / 'Subject Zero Creative Pilot'
+SHARED = ROOT / 'cache' / 'creative_pilot' / 'exchange'
 ARCHIVE = ROOT / 'cache' / 'creative_pilot' / 'accepted'
 SHA = re.compile('[0-9a-f]{64}')
 JSON_LIMIT = 512 * 1024

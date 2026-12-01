@@ -13,6 +13,8 @@ import documentary_centralia_rebuild as rebuild
 from prepare_documentary_preview_review import directed_positions
 
 
+@unittest.skipUnless((Path(__file__).resolve().parents[1] / 'stories' / 'documentary').is_dir(),
+                     'Historical documentary fixtures are external')
 class DocumentaryFieldPilotTest(unittest.TestCase):
     def setUp(self):
         self.source = rebuild.BRIEF.with_name('flannan_field.json')

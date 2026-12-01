@@ -1,0 +1,89 @@
+{
+  "title_promise": "Synthetic example of a revised room inventory.",
+  "documentary": {
+    "metadata": {
+      "title": "What Changed in the Room Inventory?",
+      "description": "An invented example for handoff formatting.",
+      "tags": [
+        "archive"
+      ]
+    },
+    "chapters": [
+      {
+        "id": "first_record",
+        "question": "What did the first list say?",
+        "narration": "The first inventory names two lamps. The paper is dated Monday.",
+        "turn": "The next list gives a different count.",
+        "visual_intent": "Zero looks from the first inventory to the second.",
+        "claims": [
+          {
+            "statement": "The fictional first inventory names two lamps.",
+            "source_ids": [
+              "sample"
+            ],
+            "status": "documented"
+          }
+        ]
+      },
+      {
+        "id": "second_record",
+        "question": "What explains the different count?",
+        "narration": "The second inventory marks one lamp as borrowed. That note gives the two lists a common explanation.",
+        "turn": "The note resolves the discrepancy.",
+        "visual_intent": "Show the borrowed label beside both dated records.",
+        "claims": [
+          {
+            "statement": "The fictional second inventory marks one lamp as borrowed.",
+            "source_ids": [
+              "sample"
+            ],
+            "status": "documented"
+          }
+        ]
+      }
+    ]
+  },
+  "shorts": [
+    {
+      "id": "two_lamps",
+      "parent_chapter": "first_record",
+      "anchor": "The first inventory names two lamps.",
+      "narration": "One record lists two lamps. Another counts one. The borrowing note tells us where the second lamp went.",
+      "visual_intent": "Frame the two counts and then the borrowing note in portrait.",
+      "metadata": {
+        "title": "The Missing Lamp",
+        "description": "A fictional handoff example.",
+        "tags": [
+          "archive"
+        ]
+      },
+      "source_ids": [
+        "sample"
+      ]
+    }
+  ],
+  "short_selection": "One synthetic Short to illustrate the relationship.",
+  "sources": [
+    {
+      "id": "sample",
+      "title": "Synthetic source placeholder",
+      "url": "https://example.com/",
+      "locator": "Replace with a real record and locator."
+    }
+  ],
+  "cover": {
+    "direction": "Show the two dated records beside one lit lamp, with the Subject Zero brand in a quiet corner. Proposed headline: ONE LAMP MISSING. The borrowing note in the story explains the changed count.",
+    "artwork": null
+  },
+  "review": {
+    "cold_listener": "The setup identifies the objects and the discrepancy.",
+    "factual": "Synthetic example. No factual claim about a real event.",
+    "visual": "Hold both records and the label where the viewer can read them.",
+    "risks": [
+      "Example only."
+    ],
+    "skill_decisions": [
+      "yt-script informed the opening question."
+    ]
+  }
+}

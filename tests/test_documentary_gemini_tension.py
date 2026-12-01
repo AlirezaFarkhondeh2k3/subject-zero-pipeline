@@ -12,6 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'engine'))
 import documentary_gemini_tension as tension
 
 
+@unittest.skipUnless((Path(__file__).resolve().parents[1] / 'stories' / 'documentary').is_dir(),
+                     'Historical documentary fixtures are external')
 class GeminiTensionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

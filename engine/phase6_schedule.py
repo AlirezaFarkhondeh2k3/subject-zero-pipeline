@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 import json
+import os
 import re
 import sqlite3
 from zoneinfo import ZoneInfo
@@ -10,7 +11,13 @@ from v74_media import canonical
 from youtube_api import VIDEO_ID
 
 
-CHANNEL_ID = 'UCxxxxxxxxxxxxxxxxxxxxxx'
+CHANNEL_ID = os.environ.get('VIDEO_PIPELINE_YOUTUBE_CHANNEL', 'UCxxxxxxxxxxxxxxxxxxxxxx')
+
+
+def require_channel():
+    if CHANNEL_ID == 'UCxxxxxxxxxxxxxxxxxxxxxx' or not re.fullmatch(r'UC[A-Za-z0-9_-]{22}', CHANNEL_ID):
+        raise ValueError('Set VIDEO_PIPELINE_YOUTUBE_CHANNEL to the authorized channel ID')
+
 INVENTORY_TARGET = 35
 DAILY_TARGET = 5
 PILOT_LIMIT = 1

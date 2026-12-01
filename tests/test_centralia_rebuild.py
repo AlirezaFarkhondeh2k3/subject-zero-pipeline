@@ -9,6 +9,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'engine'))
 import documentary_centralia_rebuild as rebuild
 
 
+@unittest.skipUnless((Path(__file__).resolve().parents[1] / 'stories' / 'documentary').is_dir(),
+                     'Historical documentary fixtures are external')
 class CentraliaRebuildTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -54,3 +54,26 @@ __pycache__/
 .vscode/
 .idea/
 Thumbs.db
+
+# Local profiles, release evidence and binary output
+*.dpapi
+*.oauth
+*.bak
+*.bundle
+*.tar
+*.tar.gz
+*.flac
+*.aac
+*.m4v
+/Phase*_Prep/
+/Phase*_Review/
+/stories/documentary/
+/stories/phase3_acceptance/
+/stories/creative_trials/
+/docs/PROGRESS.md
+
+# Ad hoc root image exports
+/*.png
+/*.jpg
+/*.jpeg
+/*.webp

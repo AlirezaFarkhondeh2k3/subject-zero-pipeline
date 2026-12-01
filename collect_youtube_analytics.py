@@ -8,7 +8,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / 'engine'))
-from phase6_schedule import CHANNEL_ID, need
+from phase6_schedule import CHANNEL_ID, need, require_channel
 from v76_production import episode_lock
 from youtube_analytics import analytics_vault, authorize_analytics, channel_snapshot
 from youtube_api import APIError
@@ -20,6 +20,11 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('status', 'authorize', 'collect-channel', 'collect-releases', 'collect-daily'))
     args = parser.parse_args(argv)
+    try:
+        require_channel()
+    except ValueError as error:
+        print('ANALYTICS_STOP:', error, file=sys.stderr)
+        return 2
     try:
         location = user_data_dir().resolve()
         need(not location.is_relative_to(ROOT), 'Keep Analytics credentials and observations outside the repository')

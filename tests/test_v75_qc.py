@@ -34,6 +34,7 @@ class ProductionTests(unittest.TestCase):
         for x in (['unknown'],['zero','zero'],[True]):
             s['scenes'][1]['reset_entities']=x
             with self.assertRaises(ContractError):validate(s)
+    @unittest.skipUnless((ROOT / 'runtime/lemo_style_reference/core/audio/sfx.py').is_file(), 'External Lemo foley source required')
     def test_foley_component_removal_and_shift(self):
         from v74_audio import render_foley
         _,ledger,_=render_foley(ROOT/'runtime/lemo_style_reference/styles/scifi-toon/demo',self.t,self.tr,7);l=dict(fps=24,sample_rate=48000,events=ledger)
@@ -41,7 +42,7 @@ class ProductionTests(unittest.TestCase):
         bad=copy.deepcopy(l);bad['events'][0]['actual_sample_offset']+=2001;self.assertTrue(fail(check_foley(self.t,self.tr,bad),'FOLEY_LEDGER'))
         bad=copy.deepcopy(l);bad['events'].pop();self.assertTrue(fail(check_foley(self.t,self.tr,bad),'FOLEY_LEDGER'))
 
-@unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'),'FFmpeg required')
+@unittest.skipUnless((ROOT / 'runtime/lemo_style_reference/core/audio/sfx.py').is_file() and shutil.which('ffmpeg') and shutil.which('ffprobe'), 'External Lemo runtime and FFmpeg required')
 class MediaTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

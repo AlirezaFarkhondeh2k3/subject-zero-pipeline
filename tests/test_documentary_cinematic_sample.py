@@ -13,6 +13,8 @@ from documentary_prototype import synthetic_clock
 from v74_picture import compile_pose
 
 
+@unittest.skipUnless((Path(__file__).resolve().parents[1] / 'stories' / 'documentary').is_dir(),
+                     'Historical documentary fixtures are external')
 class CinematicSampleTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

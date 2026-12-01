@@ -12,12 +12,12 @@ import documentary_centralia_rebuild as road
 from documentary_toon import load_toon_brief
 from v4_cache import save
 
-BRIEFS = ROOT / 'stories' / 'documentary'
+BRIEFS = ROOT / 'examples'
 
 
 class DocumentaryToonTests(unittest.TestCase):
     def test_both_formats_use_one_profile_and_native_cue_contract(self):
-        for name in ('notorious_murderers', 'the_forged_will', 'the_pharmacy_receipt'):
+        for name in ('inventory-documentary', 'inventory-short'):
             with self.subTest(edition=name), redirect_stdout(StringIO()):
                 doc = load_toon_brief(BRIEFS / (name + '.json'))
                 pictures = []
@@ -26,7 +26,7 @@ class DocumentaryToonTests(unittest.TestCase):
                     data, cues = road.synthetic_clock(story, road.node_path(ROOT))
                     pictures.extend(road.checked_pictures([(chapter, story, None, data, cues, None)]))
                 explains = [p for p in pictures if 'explanation' in p]
-                self.assertEqual(len(explains), 10 if doc['format'] == 'documentary' else 1)
+                self.assertEqual(len(explains), 1)
                 for picture in explains:
                     self.assertEqual(picture['rebuild']['layout'], 'desk')
                     phases = picture['explanation']
@@ -35,10 +35,10 @@ class DocumentaryToonTests(unittest.TestCase):
                     self.assertGreaterEqual(phases['exit'] - phases['result'], 18)
 
     def test_rejects_unrelated_style_and_wrong_parent(self):
-        path = BRIEFS / 'the_forged_will.json'
+        path = BRIEFS / 'inventory-short.json'
         for name, bad, message in (
             ('profile', 'visual-investigation', 'shared Sci-Fi Toon'),
-            ('parent', {'id': 'notorious_murderers', 'shots': ['same', 'same']}, 'parent shots'),
+            ('parent', {'id': 'inventory_demo', 'shots': ['same', 'same']}, 'parent shots'),
         ):
             with self.subTest(field=name), TemporaryDirectory() as folder:
                 doc = load_toon_brief(path)

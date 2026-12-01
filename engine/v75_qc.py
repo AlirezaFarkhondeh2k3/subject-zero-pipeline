@@ -221,7 +221,7 @@ def scan_gray(path,frames,policy):
     n=len(frames); width,height=96,170;size=width*height;black=[];exact=[];near=[];prev=None
     # Temporary file avoids holding the decoded video in RAM and subprocess pipe deadlocks.
     with tempfile.TemporaryFile() as tmp:
-        run(['ffmpeg','-nostdin','-v','error','-xerror','-threads','1','-i',path,'-map','0:v:0','-vf',f'scale={width}:{height},format=gray','-vsync','0','-threads','1','-f','rawvideo','-pix_fmt','gray','-'],stdout=tmp);tmp.seek(0)
+        run(['ffmpeg','-nostdin','-v','error','-xerror','-threads','1','-i',path,'-map','0:v:0','-vf',f'scale={width}:{height},format=gray','-fps_mode','passthrough','-threads','1','-f','rawvideo','-pix_fmt','gray','-'],stdout=tmp);tmp.seek(0)
         for i in range(n):
             raw=tmp.read(size)
             if len(raw)!=size:raise ValueError('Decoded frame count shorter than trace')

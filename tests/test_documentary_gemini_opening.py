@@ -10,6 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'engine'))
 import documentary_gemini_opening as opening
 
 
+@unittest.skipUnless((Path(__file__).resolve().parents[1] / 'stories' / 'documentary').is_dir(),
+                     'Historical documentary fixtures are external')
 class GeminiOpeningTests(unittest.TestCase):
     def test_cinematic_cut_proves_contacts_and_keeps_faces_clear_of_the_windows(self):
         node = opening.node_path(opening.ROOT)

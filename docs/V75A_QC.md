@@ -16,8 +16,7 @@ Expected: 48 baseline + 12 QC tests. The latter generates synthetic CPU test-pat
 Run QC on the two existing approved manifests; no rerender or NVIDIA preflight is needed for this read-only media analysis. Run one command at a time:
 
 ```bat
-python -B engine\v75_qc.py --manifest "output\v74\v74_contact\6c6a4d3cd3e6c7824320b9153948cd50375e5454b067a2da4ca6b99ee92e4cb5\preview\51a05fcd17164c40880dae0ae25efc20\manifest.json"
-python -B engine\v75_qc.py --manifest "output\v74\v74c_signal\ec40fac154cfc35f58c394e8fdcc2dd6d651cbd951acd0f729e2e3b22bab6f1b\preview\48377df79e344a378d8d7ed95b03c2df\manifest.json"
+python -B engine/v75_qc.py --manifest PATH_TO_LOCAL_MANIFEST.json
 ```
 
 Each writes `qc.json` and `qc.md` beside the manifest. Use `--report PATH_TO_NEW_JSON` for a revised audit without replacing old evidence. `--root PATH` overrides the installed workspace root. `PASS`/`WARN` exit 0; `FAIL` exits 5. A warning is not automatic creative approval. Review the listed frame/word/sample ranges. A failure or unavailable required evidence blocks promotion. Historical source digest mismatches are warnings, not evidence of corruption if the current pose replay agrees; V7.5A fresh candidate source mismatches fail. Previous media are not replaced.

@@ -10,6 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'engine'))
 import documentary_centralia_proof as proof
 
 
+@unittest.skipUnless((Path(__file__).resolve().parents[1] / 'stories' / 'documentary').is_dir(),
+                     'Historical documentary fixtures are external')
 class CentraliaProofTests(unittest.TestCase):
     def test_cinematic_revision_preserves_caption_clock_and_uses_declared_beats(self):
         with redirect_stdout(StringIO()):

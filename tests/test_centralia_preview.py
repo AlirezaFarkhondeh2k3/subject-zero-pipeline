@@ -12,6 +12,8 @@ import documentary_centralia_preview as preview
 from documentary_prototype import synthetic_clock
 
 
+@unittest.skipUnless((Path(__file__).resolve().parents[1] / 'stories' / 'documentary').is_dir(),
+                     'Historical documentary fixtures are external')
 class CentraliaPreviewTests(unittest.TestCase):
     def test_all_shot_treatments_draw_and_have_one_caption_focus_per_shot(self):
         _, doc = preview.load_story()
