@@ -130,7 +130,7 @@ class CreativePilotTest(unittest.TestCase):
     def test_documentary_final_inherits_reviewed_codex_cover_and_rejects_changed_bytes(self):
         cover = self.root / 'thumb.png'
         Image.new('RGB', (640, 360)).save(cover)
-        preview = self.root / 'preview.json'
+        preview = (self.root / 'preview.json').resolve()
         save(preview, {'media': {'sha256': 'reviewed-media'}})
         package = self.root / 'package.json'
         with patch.multiple(documentary, ROOT=self.root), patch.object(documentary, 'batch', return_value=[{'id': 'test'}]), \
