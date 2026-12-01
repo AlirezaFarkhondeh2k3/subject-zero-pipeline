@@ -16,6 +16,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Install FFmpeg
+        run: choco install ffmpeg-full --version=9.1.0 --yes --no-progress
       - name: Check media tools
         run: |
           ffmpeg -version
